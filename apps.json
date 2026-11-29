@@ -94,17 +94,16 @@
     },
     {
       "id": "encore",
-      "hidden": true,
-      "name": "Encore",
+      "name": "Back to Back",
       "url": "https://jukeboxquiz.de/encore/",
       "icon": "https://jukeboxquiz.de/encore/icon-192.png?v=2",
       "color": "#22d3c5",
       "desc": {
-        "de": "Das Kartenspiel mit Songs: Leg den passenden Song ab – Jahrzehnt, Genre oder Interpret. Gegen Computer-Gegner.",
-        "en": "The card game with songs: play a matching song – decade, genre or artist. Against computer opponents.",
-        "fr": "Le jeu de cartes avec des chansons : pose le bon morceau – décennie, genre ou artiste. Contre l’ordinateur.",
-        "es": "El juego de cartas con canciones: juega la canción que encaje – década, género o artista. Contra la máquina.",
-        "nb": "Kortspillet med sanger: legg en sang som passer – tiår, sjanger eller artist. Mot datamaskinen."
+        "de": "Das Kartenspiel mit Songs: Leg einen Song ab, der zum letzten passt – Jahrzehnt, Genre oder Interpret. Allein oder mit Freunden.",
+        "en": "The card game with songs: play a song that fits the last one – decade, genre or artist. Solo or with friends.",
+        "fr": "Le jeu de cartes avec des chansons : pose une chanson qui va avec la précédente – décennie, genre ou artiste. Seul ou entre amis.",
+        "es": "El juego de cartas con canciones: juega una canción que encaje con la anterior – década, género o artista. Solo o con amigos.",
+        "nb": "Kortspillet med sanger: legg en sang som passer til den forrige – tiår, sjanger eller artist. Alene eller med venner."
       },
       "tags": ["solo", "nologin"]
     },
