@@ -82,6 +82,18 @@ const Sync = (() => {
   };
   const hash = s => { let h = 2166136261; for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619); return (h >>> 0).toString(36); };
   const now = () => Date.now();
+  const today = () => new Date().toISOString().slice(0, 10);
+  /** Name dieses Geräts für die Geräteliste (ohne Personenbezug: nur Gerätetyp, Browser bzw. „App“) */
+  function deviceName() {
+    const own = ls.get('jb.devName', null);
+    if (own) return String(own).slice(0, 40);
+    const ua = navigator.userAgent || '', touch = navigator.maxTouchPoints > 1;
+    const kind = /iPad/.test(ua) || (/Macintosh/.test(ua) && touch) ? 'iPad' : /iPhone/.test(ua) ? 'iPhone' : /Android/.test(ua) ? 'Android'
+      : /Macintosh/.test(ua) ? 'Mac' : /Windows/.test(ua) ? 'Windows' : /Linux/.test(ua) ? 'Linux' : '?';
+    const app = self.Capacitor || /JukeboxApp/.test(ua) ? 'App' : /Edg\//.test(ua) ? 'Edge' : /Firefox|FxiOS/.test(ua) ? 'Firefox'
+      : /Chrome|CriOS/.test(ua) ? 'Chrome' : /Safari/.test(ua) ? 'Safari' : '';
+    return app ? kind + ' · ' + app : kind;
+  }
 
   /* ---------- Zustand auf diesem Gerät ---------- */
   // jb.sync = { code, rev, dev, snap: {key: hash}, ts: {key: zeit}, z: {präfix: zeit}, last, err }
@@ -209,9 +221,18 @@ const Sync = (() => {
           else if (got.status !== 404) throw new Error('server ' + got.status);
           else if (st.joined) { st.err = 'gone'; save(); emit(); return false; }   // Code wurde gelöscht
 
+          // Geräteliste (n) und abgemeldete Geräte (x) – beides verschlüsselt im Code, der Server sieht davon nichts.
+          // Wurde dieses Gerät auf einem anderen abgemeldet: hier trennen (die Daten bleiben auf diesem Gerät)
+          doc.n ||= {}; doc.x ||= {};
+          if (doc.x[st.dev]) { ls.set('jb.syncRemoved', now()); leave(); return false; }
+          for (const [id, t] of Object.entries(doc.x)) if (now() - t > 180 * 864e5) delete doc.x[id];   // nach einem halben Jahr vergessen
           // Löschmarken (z. B. „Rekorde löschen“) beider Seiten
           for (const [p, t] of Object.entries(st.z || {})) doc.z[p] = Math.max(doc.z[p] || 0, t);
           const before = JSON.stringify(doc);
+          // eigener Eintrag: Name und Tag der letzten Nutzung (nur tageweise, sonst müsste jeder Abgleich hochladen)
+          for (const id of st.rm || []) if (id !== st.dev) { doc.x[id] = now(); delete doc.n[id]; }   // abgemeldet (nach „before“: muss hochgeladen werden)
+          const me = doc.n[st.dev] || {}, myName = deviceName();
+          if (me.name !== myName || me.seen !== today()) doc.n[st.dev] = { name: myName, seen: today(), since: me.since || today() };
           // Was älter als eine Löschmarke ist, schon vor dem Zusammenführen verwerfen – sonst holt „max“/„mapmax“
           // gelöschte Werte aus dem alten Stand zurück (z. B. eine zurückgesetzte On-Tour-Tour)
           for (const k of Object.keys(doc.k)) if (doc.k[k].t < zFor(doc.z, k)) delete doc.k[k];
@@ -250,7 +271,8 @@ const Sync = (() => {
             if (put.status !== 200) throw new Error('server ' + put.status);
             rev = put.rev;
           }
-          st.rev = rev; st.last = now(); st.err = ''; st.joined = true; delete st.fresh; st.z = doc.z; save();
+          st.rev = rev; st.last = now(); st.err = ''; st.joined = true; delete st.fresh; delete st.rm; st.z = doc.z;
+          st.devs = doc.n; save();
           if (changed.length || othChanged) dispatchEvent(new CustomEvent('jukebox-sync', { detail: { changed } }));
           emit();
           boardSend();                                                         // neue Ergebnisse auch an die Bestenliste
@@ -292,6 +314,24 @@ const Sync = (() => {
     if (!ok) { st = null; save(); emit(); throw new Error('offline'); }
     return code;
   }
+  /** Geräte mit diesem Code (aus dem letzten Abgleich): [{ id, name, seen, since, me }] – dieses Gerät zuerst */
+  function devices() {
+    if (!st) return [];
+    const list = Object.entries(st.devs || {}).map(([id, d]) => ({ id, name: d.name || '?', seen: d.seen || '', since: d.since || '', me: id === st.dev }));
+    if (!list.some(d => d.me)) list.push({ id: st.dev, name: deviceName(), seen: today(), since: today(), me: true });
+    return list.sort((a, b) => (b.me - a.me) || (b.seen || '').localeCompare(a.seen || ''));
+  }
+  /** Anderes Gerät abmelden: Es trennt sich beim nächsten Abgleich selbst (seine Statistik bleibt gezählt).
+      Hinweis: Wer den Code kennt, kann sich wieder verbinden – dagegen hilft nur ein neuer Code. */
+  async function removeDevice(id) {
+    if (!st || id === st.dev) return false;
+    (st.rm ||= []).push(id);
+    if (st.devs) delete st.devs[id];
+    save(); emit();
+    return syncNow();
+  }
+  /** Wurde dieses Gerät von einem anderen abgemeldet? (einmal anzeigen, dann vergessen) */
+  function wasRemoved() { const t = ls.get('jb.syncRemoved', null); if (t) ls.del('jb.syncRemoved'); return !!t; }
   /** Dieses Gerät trennen (Daten bleiben hier und beim Code) */
   function leave() { st = null; save(); others = {}; ls.del('jb.syncOthers'); emit(); dispatchEvent(new CustomEvent('jukebox-sync', { detail: { changed: [] } })); }
   /** Code samt Daten beim Server löschen (die Daten auf den Geräten bleiben) */
@@ -398,5 +438,5 @@ const Sync = (() => {
   });
   addEventListener('storage', e => { if (e.key === 'jb.sync') { st = ls.get('jb.sync', null); emit(); } }); // anderer Tab
 
-  return { status, create, join, leave, wipe, reset, view, onStatus, syncNow, normCode, boardSend };
+  return { status, create, join, leave, wipe, reset, view, onStatus, syncNow, normCode, boardSend, devices, removeDevice, wasRemoved };
 })();

@@ -243,24 +243,26 @@ function renderSync() {
   $('#syncRowSub').textContent = unsaved ? '⚠️ ' + tx('Noch nicht gesichert') : s.connected ? '✓ ' + tx('Auf deinen Geräten abgeglichen') : tx('Mit einem Code – ohne E-Mail und Passwort');   // den Code selbst nur im Fenster „Dein Code“
   $('#syncRowIc').style.background = unsaved ? 'linear-gradient(135deg,#f59e0b,#ef4444)' : s.connected ? 'linear-gradient(135deg,#10b981,#0ea5e9)' : 'linear-gradient(135deg,#ff4f86,#fbbf24)';
   // Meldung (nach einer Aktion) oben, damit man sie sieht
+  if (!s.connected && Sync.wasRemoved?.()) syncMsg ||= tx('Dieses Gerät wurde auf einem anderen Gerät abgemeldet. Deine Daten bleiben hier.');
   const msg = syncMsg ? `<div class="sync-msg-box" role="status">${esc(syncMsg)}</div>` : '';
   $('#syncFoot').innerHTML = '';
   $('#syncIntro').innerHTML = s.connected ? '' : `<b>${tx('Spiel auf Handy, Tablet und Computer mit denselben Rekorden weiter.')}</b>${tx('Kein Konto, keine E-Mail, kein Passwort.')}`;
   if (!s.connected) {
-    box.innerHTML = msg + `
+    // Passkey zuerst: wer schon einen Code mit Passkey hat, meldet sich mit Face ID an, ohne den Code abzutippen
+    const pkFirst = Passkey.ok ? `<div class="group icons"><button class="cell tap" id="pkLogin"><span class="cell-ic" style="background:linear-gradient(135deg,#10b981,#0ea5e9)">${ICON('key')}</span>
+          <span class="grow"><span class="lbl">${tx('Mit Passkey anmelden')}</span><span class="sub">${tx('Wenn du deinen Code schon mit einem Passkey gesichert hast')}</span></span>${ICON('chev')}</button></div>` : '';
+    box.innerHTML = msg + pkFirst + `
       <div class="group icons"><button class="cell tap" id="syncNew"><span class="cell-ic" style="background:linear-gradient(135deg,#ff4f86,#fbbf24)">${ICON('plus')}</span>
         <span class="grow">${tx('Neuen Code erstellen')}<span class="sub">${tx('Wenn du noch keinen hast')}</span></span>${ICON('chev')}</button></div>
       <div class="group-h">${tx('Schon einen Code?')}</div>
-      <div class="group icons">${Passkey.ok ? `
-        <button class="cell tap" id="pkLogin"><span class="cell-ic" style="background:linear-gradient(135deg,#10b981,#0ea5e9)">${ICON('key')}</span>
-          <span class="grow"><span class="lbl">${tx('Mit Passkey anmelden')}</span><span class="sub">${tx('Wenn du deinen Code schon mit einem Passkey gesichert hast')}</span></span>${ICON('chev')}</button>` : ''}
+      <div class="group icons">
         <div class="cell sync-join"><span class="cell-ic" style="background:#0ea5e9">${ICON('key')}</span>
           <input id="syncInput" class="bare" placeholder="${tx('Code eingeben')}" aria-label="${tx('Code eingeben')}" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="16" enterkeyhint="go" value="${esc(syncPending)}">
           <button class="sync-go" id="syncJoin">${tx('Verbinden')}</button></div></div>`;
     syncMsg = '';
     $('#syncNew').onclick = async () => {
       $('#syncNew').disabled = true; syncMsg = '';
-      try { await Sync.create(); syncMsg = tx('Dein Code ist fertig. Sichere ihn jetzt, z. B. als Bild – ohne ihn kommst du auf einem neuen Gerät nicht mehr an deine Daten.'); }
+      try { await Sync.create(); syncMsg = Passkey.ok ? tx('Dein Code ist fertig. Sichere ihn am besten mit einem Passkey – dann meldest du dich auf neuen Geräten einfach mit Face ID oder Fingerabdruck an.') : tx('Dein Code ist fertig. Sichere ihn jetzt, z. B. als Bild – ohne ihn kommst du auf einem neuen Gerät nicht mehr an deine Daten.'); }
       catch (e) { syncMsg = e.message === 'limit' ? tx('Heute wurden über diesen Internetanschluss schon 3 Codes erstellt. Morgen geht es wieder – oder verbinde dich mit einem vorhandenen Code.') : tx('Keine Verbindung – versuch es gleich nochmal.'); }
       renderSync();
     };
@@ -311,6 +313,11 @@ function renderSync() {
       ${row('syncCopy', 'copy', '#6366f1', tx('Code kopieren'), '', false)}
     </div>
     ${unsaved ? `<div class="group-f">${tx('Ohne ihn kommst du auf einem neuen Gerät nicht mehr an deine Daten. Wir können ihn nicht wiederherstellen.')}</div>` : ''}
+    <div class="group-h">${tx('Geräte mit diesem Code')}</div>
+    <div class="group icons">${Sync.devices().map(d => `<div class="cell"><span class="cell-ic" style="background:${d.me ? 'linear-gradient(135deg,#10b981,#0ea5e9)' : 'rgba(127,127,127,.35)'}">${ICON('cloud')}</span>
+        <span class="grow">${esc(d.name)}${d.me ? ' · ' + tx('dieses Gerät') : ''}<span class="sub">${esc(seenText(d.seen))}</span></span>
+        ${d.me ? '' : `<button class="sync-go dev-del" data-dev="${esc(d.id)}"><span class="lbl">${tx('Abmelden')}</span></button>`}</div>`).join('')}</div>
+    <div class="group-f">${tx('Abgemeldete Geräte trennen sich beim nächsten Öffnen. Wer deinen Code kennt, kann sich aber wieder verbinden – dann hilft nur ein neuer Code.')}</div>
     <details class="sync-more" id="syncMore"${moreOpen ? ' open' : ''}><summary>${tx('Weitere Optionen')}</summary>
       <div class="group icons">
         ${row('syncNowBtn', 'refresh', '#10b981', tx('Jetzt abgleichen'), '', false)}
@@ -362,6 +369,11 @@ function renderSync() {
     try { await Passkey.remove(s.code, b.dataset.cred); } catch (e) { syncMsg = Passkey.message(e); }
     pkFor = null; renderSync();
   }));
+  box.querySelectorAll('.dev-del').forEach(b => arm(b, tx('Nochmal tippen'), async () => {
+    const ok = await Sync.removeDevice(b.dataset.dev);
+    syncMsg = ok ? tx('Abgemeldet. Das Gerät trennt sich beim nächsten Öffnen.') : tx('Keine Verbindung – versuch es gleich nochmal.');
+    renderSync();
+  }));
   $('#syncNowBtn').onclick = async () => { $('#syncState').textContent = tx('Gleiche ab …'); await Sync.syncNow(); renderSync(); };
   arm($('#syncLeave'), tx('Nochmal tippen zum Trennen'), () => { Sync.leave(); renderSync(); });
   arm($('#syncWipe'), tx('Nochmal tippen zum Löschen'), async () => {
@@ -373,6 +385,12 @@ function renderSync() {
     const q = qrcode(0, 'M'); q.addData(SYNC_LINK(s.code)); q.make();
     if ($('#syncQr')) $('#syncQr').innerHTML = q.createSvgTag({ cellSize: 4, margin: 2, scalable: true });
   }).catch(() => { if ($('#syncQr')) $('#syncQr').remove(); });
+}
+/** „Zuletzt heute/gestern/am 3.12.“ für die Geräteliste */
+function seenText(day) {
+  if (!day) return '';
+  const t = new Date().toISOString().slice(0, 10), y = new Date(Date.now() - 864e5).toISOString().slice(0, 10);
+  return day === t ? tx('Zuletzt heute') : day === y ? tx('Zuletzt gestern') : tx('Zuletzt am {d}', { d: new Date(day).toLocaleDateString(LANG) });
 }
 /* ---------- Code sichern ---------- */
 // Gemerkt pro Gerät: dieser Code wurde gesichert (Bild, Teilen, Kopieren oder selbst eingetippt). Sonst erinnert die Startseite.
