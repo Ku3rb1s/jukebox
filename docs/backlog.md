@@ -41,5 +41,6 @@ Stand: 29.11.2026. Reihenfolge = grobe Priorität. Konzept zu „Encore“: `doc
   Achtung: Wird ein Monatslimit überschritten, schaltet Firebase die Datenbank bis Monatsende ab.
 - Mehr Platz: Blaze-Tarif (zahlen nach Verbrauch, bei uns Cent-Beträge) → 200.000 Verbindungen je Datenbank,
   Budget-Warnung setzen. Alternative ohne Kosten: je Spiel ein eigenes Firebase-Projekt (je 100 Verbindungen).
-- Offen: Die App trennt die Verbindung nach dem Verlassen von Bingo nicht (`goOffline` fehlt) – solange die App
-  im Vordergrund ist, belegt sie einen Platz. Vor weiteren Lobby-Spielen beheben.
+- Erledigt (29.11.2026): Die App trennt die Verbindung 2 s nach dem Verlassen von Bingo (`MBFirebase.disconnect()`)
+  und verbindet beim nächsten Öffnen neu – sie belegt keinen Platz mehr, solange niemand spielt.
+  Neue Lobby-Spiele in der App genauso: beim Verlassen trennen.
