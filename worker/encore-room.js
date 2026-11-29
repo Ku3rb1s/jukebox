@@ -28,7 +28,8 @@ const AWAY_MS = 30_000;          // so lange wird auf jemanden ohne Verbindung g
 const GRACE = 2500;              // so lange hat man nach dem Ablegen der vorletzten Karte Zeit für „Zugabe!“
 const IDLE = 6 * 3600e3;         // Raum ohne Bewegung → gelöscht
 const FORGET = { easy: .25, normal: .15, hard: .05 };
-const CARDS_URL = 'https://jukeboxquiz.de/encore/data/cards.json';
+// Spiel heißt jetzt „Back to Back“ (Ordner/Code: Encore) – bis die neue Adresse live ist, auch die alte versuchen
+const CARDS_URLS = ['https://jukeboxquiz.de/back-to-back/data/cards.json', 'https://jukeboxquiz.de/encore/data/cards.json'];
 
 export const newCode = () => Array.from(crypto.getRandomValues(new Uint8Array(5)), b => ALPH[b % ALPH.length]).join('');
 const token = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, '0')).join('');
@@ -209,11 +210,14 @@ export class EncoreRoom {
   /** Karten (Encore/data/cards.json) – je Worker-Instanz einmal geladen; nach Neustart/Ruhezustand wieder */
   async cards() {
     if (!CARDS) {
-      try {
-        const r = await fetch(this.env.ENC_CARDS || CARDS_URL, { cf: { cacheTtl: 3600 } });
-        const c = (await r.json()).cards;
-        if (Array.isArray(c) && c.length > 100) CARDS = c;
-      } catch {}
+      for (const url of this.env.ENC_CARDS ? [this.env.ENC_CARDS] : CARDS_URLS) {
+        try {
+          const r = await fetch(url, { cf: { cacheTtl: 3600 } });
+          if (!r.ok) continue;
+          const c = (await r.json()).cards;
+          if (Array.isArray(c) && c.length > 100) { CARDS = c; break; }
+        } catch {}
+      }
     }
     if (!CARDS) this.broadcast(() => ({ t: 'err', e: 'cards' }));
     return CARDS;
@@ -304,7 +308,7 @@ export class EncoreRoom {
     const mine = G.log.filter(l => l.pid === pid && l.card.k === 'song');
     return {
       me: pid, level: G.level, rules: G.rules, turn: G.turn, dir: G.dir, pendingDraw: G.pendingDraw, pendingSkip: G.pendingSkip, wish: G.wish, open: G.open,
-      extra: G.extra, drewThisTurn: G.drewThisTurn, winner: G.winner, roundPoints: G.roundPoints || 0, dry: !!G.dry, drawN: G.draw.length, moves: G.log.length,
+      extra: G.extra, drewThisTurn: G.drewThisTurn, lastDrawn: G.lastDrawn ?? null, winner: G.winner, roundPoints: G.roundPoints || 0, dry: !!G.dry, drawN: G.draw.length, moves: G.log.length,
       pile: G.pile.slice(Math.max(0, Math.min(lastSong, G.pile.length - 3))), seen: G.seen[pid] || {}, right: { r: mine.filter(l => l.ok).length, n: mine.length },
       players: G.players.map(p => ({ id: p.id, name: p.name, emoji: p.emoji, bot: p.bot, called: p.called, hand: p.id === pid ? p.hand : p.hand.length,
         catchable: this.catchable(p), away: !R.seats[p.id].bot && this.botControlled(p.id) })),
