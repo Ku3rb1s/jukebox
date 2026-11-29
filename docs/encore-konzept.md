@@ -139,7 +139,7 @@ fliegen mit Schwung auf den Teller, die Hand ist ein Fächer, der sich beim Anti
 |---|---|---|
 | 1 | Regeln + Kartenstapel + Computer-Gegner im Web, Solo | spielbarer Prototyp zum Ausprobieren |
 | 2 | Tisch-Gestaltung, Animationen, Töne | fühlt sich nach Spiel an |
-| 3 | Lobby (Firebase-Regeln, Gastgeber, Wiedereinstieg) | Spieleabend mit Freunden |
+| 3 | Lobby (Raum als Durable Object, Gastgeber, Wiedereinstieg) – gebaut 29.11.2026 (Encore 0.9.0, `worker/encore-room.js`), Worker noch nicht hochgeladen | Spieleabend mit Freunden |
 | 4 | Native App (SwiftUI) mit derselben Logik | in der Jukebox-App |
 | 5 | Erfolge, Statistik, Tages-Partie, Bestenliste | Langzeit-Motivation |
 

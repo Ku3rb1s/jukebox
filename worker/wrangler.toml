@@ -16,3 +16,13 @@ crons = ["17 3 * * *"]
 # Keine Logs/Analysen – es wird nichts über Nutzer gespeichert außer dem verschlüsselten Datenblock
 [observability]
 enabled = false
+
+# Encore „Mit Freunden“: ein Raum je Spiel (Durable Object mit SQLite-Speicher – im kostenlosen Tarif enthalten)
+# Die Spiel-Logik wird beim Hochladen aus ../../Encore/js/engine.js eingebunden (Encore-Ordner muss daneben liegen).
+[[durable_objects.bindings]]
+name = "ENC"
+class_name = "EncoreRoom"
+
+[[migrations]]
+tag = "enc-v1"
+new_sqlite_classes = ["EncoreRoom"]

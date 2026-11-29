@@ -39,7 +39,7 @@
 // Prüfsumme aus IP + geheimem Schlüssel (SALT) + Datum. Sie wechselt täglich und wird am nächsten Tag gelöscht.
 
 const ALLOWED = ['https://ku3rb1s.github.io', 'https://jukeboxquiz.de', 'https://www.jukeboxquiz.de', 'http://127.0.0.1:8890', 'http://127.0.0.1:8891', 'http://127.0.0.1:8892', 'http://127.0.0.1:8893', 'http://127.0.0.1:8894',
-  'http://localhost:8890', 'http://localhost:8891', 'http://localhost:8892', 'http://localhost:8893', 'http://localhost:8894'];
+  'http://localhost:8890', 'http://localhost:8891', 'http://localhost:8892', 'http://localhost:8893', 'http://localhost:8894', 'http://127.0.0.1:8897', 'http://localhost:8897'];
 const MAX = 300_000;                         // höchstens ~300 KB pro Code (normal sind 10–50 KB)
 const KEEP = 180 * 864e5;                    // 6 Monate ohne Benutzung → löschen
 const KEEP_UNUSED = 14 * 864e5;              // nie wieder abgeglichen → nach 14 Tagen löschen
@@ -421,11 +421,39 @@ async function passkey(action, body, env, json, origin, request) {
   return json({ error: 'not found' }, 404);
 }
 
+// Encore „Mit Freunden“: ein Raum je Spiel (Durable Object, siehe encore-room.js)
+export { EncoreRoom } from './encore-room.js';
+import { newCode } from './encore-room.js';
+const ROOMS_PER_DAY = 40;
+// nur lokal (npx wrangler dev --var ENC_DEV:1): jede localhost-Adresse darf
+const devOrigin = (origin, env) => !!env.ENC_DEV && /^http:\/\/(localhost|127\.0\.0\.1):\d+$/.test(origin);
+async function encore(path, request, env, json, origin) {
+  if (path === '/enc/room') {
+    if (request.method !== 'POST') return json({ error: 'method' }, 405);
+    try {   // höchstens ROOMS_PER_DAY neue Räume pro Anschluss und Tag (fehlt die Tabelle, z. B. lokal, geht es ohne)
+      const k = 'enc:' + (await ipKey(request, env)).slice(0, 28);
+      const lim = await env.DB.prepare('INSERT INTO limits (k, n, day) VALUES (?, 1, ?) ON CONFLICT(k) DO UPDATE SET n = n + 1 RETURNING n').bind(k, day()).first();
+      if ((lim?.n || 0) > ROOMS_PER_DAY) return json({ error: 'limit' }, 429);
+    } catch {}
+    for (let i = 0; i < 5; i++) {
+      const code = newCode();
+      const r = await env.ENC.get(env.ENC.idFromName(code)).fetch('https://room/init', { method: 'POST', body: JSON.stringify({ code }) });
+      if (r.ok) return json({ code });
+    }
+    return json({ error: 'busy' }, 503);
+  }
+  const m = path.match(/^\/enc\/ws\/([A-Z0-9]{5})$/);
+  if (!m) return json({ error: 'not found' }, 404);
+  if (request.headers.get('Upgrade') !== 'websocket') return json({ error: 'websocket' }, 426);
+  if (!ALLOWED.includes(origin) && !devOrigin(origin, env)) return json({ error: 'origin' }, 403);
+  return env.ENC.get(env.ENC.idFromName(m[1])).fetch(request);
+}
+
 export default {
   async fetch(request, env) {
     const origin = request.headers.get('Origin') || '';
     const cors = {
-      'Access-Control-Allow-Origin': ALLOWED.includes(origin) ? origin : ALLOWED[0],
+      'Access-Control-Allow-Origin': ALLOWED.includes(origin) || devOrigin(origin, env) ? origin : ALLOWED[0],
       'Access-Control-Allow-Methods': 'GET, PUT, POST, DELETE, OPTIONS',
       'Access-Control-Allow-Headers': 'Content-Type',
       'Access-Control-Max-Age': '86400',
@@ -435,6 +463,7 @@ export default {
     const json = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { ...cors, 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
 
     const path = new URL(request.url).pathname;
+    if (path.startsWith('/enc/')) return encore(path, request, env, json, origin);
     const lb = path.match(/^\/lb\/(join|leave|score|high|streak|list|report)$/);
     if (lb) {
       if (request.method !== 'POST') return json({ error: 'method' }, 405);
