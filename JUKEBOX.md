@@ -75,7 +75,8 @@ eigene Kürzel und ruft `Sync.leave()` auf.
 - Spiele hören auf `addEventListener('jukebox-sync', …)` und zeichnen dann Startseite/Einstellungen neu.
 - **Passkeys (freiwillig, Website):** „Mit Passkey sichern/anmelden“ im Fenster „Dein Code“. Der Passkey schließt den Code auf
   (WebAuthn-PRF, Code im Browser verschlüsselt; Server `/pk/` speichert nur den Block). Der Code bleibt Schlüssel und Rückfall.
-  In der App erst mit Domain-Verknüpfung (bezahlter Apple-Account). Plan und Browser-Unterstützung: `docs/passkey-plan.md`.
+  In der App nativ (iOS 18+, `Jukebox-App/…/Jukebox/JBPasskey.swift`, gleicher Server und gleiche Verschlüsselung wie `js/passkey.js` –
+  Änderungen an einem auch im anderen nachziehen). Plan und Browser-Unterstützung: `docs/passkey-plan.md`.
 
 ## Bestenliste (`js/leaderboard.js` in der Jukebox + Worker, Bereich `/lb/`)
 
