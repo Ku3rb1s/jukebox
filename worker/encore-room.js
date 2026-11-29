@@ -22,7 +22,8 @@ const ALPH = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const BOTS = [['DJ Vinyl', '🎧'], ['Kassettenkind', '📼'], ['Bassline', '🎸'], ['Synthie', '🎹'], ['Drumroll', '🥁']];
 const SPARE = ['🎷', '🎺', '🪕', '🎻', '📻'];
 const DECS = [1950, 1960, 1970, 1980, 1990, 2000, 2010, 2020];
-const REASONS = new Set(['dec', 'genre', 'artist', 'act', 'wild', 'any']);
+// alle Gründe aus Encore.reasons (fehlte einer, würde ein richtiger Zug mit diesem Grund als falsch gewertet – z. B. „Gleiches Land“)
+const REASONS = new Set(['dec', 'genre', 'artist', 'land', 'word', 'act', 'wild', 'any']);
 const LEVELS = new Set(['easy', 'normal', 'hard']);
 const AWAY_MS = 30_000;          // so lange wird auf jemanden ohne Verbindung gewartet, dann zieht ein Computer-Gegner für ihn
 const GRACE = 2500;              // so lange hat man nach dem Ablegen der vorletzten Karte Zeit für „Zugabe!“
