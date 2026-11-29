@@ -73,7 +73,12 @@ const LB_REPORTS = 3;                        // so viele Meldungen (verschiedene
 const pidOf = async id => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode('jukebox-lb-pid|' + id)))]
   .map(b => b.toString(16).padStart(2, '0')).join('').slice(0, 16);
 // Zahl der Meldungen seit der letzten Namensänderung – als Spalte „rep“ in den Listen
-const REP = '(SELECT COUNT(*) FROM lb_report rp WHERE rp.target = p.id AND rp.at > p.updated) AS rep';
+// Jeder mitmachende Melder zählt einmal, alle anonymen Meldungen (Anschluss, täglich neue Prüfsumme) zusammen höchstens einmal –
+// sonst könnte eine einzelne Person über mehrere Tage oder IP-Wechsel einen Namen allein ausblenden
+const REP = "((SELECT COUNT(*) FROM lb_report rp WHERE rp.target = p.id AND rp.at > p.updated AND rp.reporter LIKE 'c:%')"
+  + " + (SELECT COUNT(*) > 0 FROM lb_report rp WHERE rp.target = p.id AND rp.at > p.updated AND rp.reporter LIKE 'i:%')) AS rep";
+const REPORTS_PER_DAY = 20;                  // Meldungen pro Anschluss und Tag
+const REPORT_KEEP = 90 * 864e5;              // Meldungen 90 Tage aufheben
 const LB_KEEP = 60 * 864e5;                  // Tagesergebnisse 60 Tage aufheben (die Woche braucht nur 7)
 const TZ = 'Europe/Berlin';                  // Tageswechsel wie in den Spielen
 const berlinDay = (off = 0) => new Date(Date.now() + off * 864e5).toLocaleDateString('sv-SE', { timeZone: TZ });
@@ -100,7 +105,8 @@ function cleanName(n) {
   if (words.some(w => BAD_WORD.some(b => w.startsWith(b) && ENDINGS.includes(w.slice(b.length))))) return null;
   return s;
 }
-const cleanEmoji = e => { const s = [...String(e || '')].slice(0, 8).join(''); return /^[\p{Extended_Pictographic}\p{Emoji_Component}‍️]+$/u.test(s) ? s : '🎧'; };
+// Nur Bild-Emoji (mit Verbinder, Variante und Hautton) – keine Ziffern, #, *, Buchstaben-Flaggen oder unsichtbaren Tag-Zeichen
+const cleanEmoji = e => { const s = [...String(e || '')].slice(0, 8).join(''); return /^(?:\p{Extended_Pictographic}|\u200d|\ufe0f|[\u{1F3FB}-\u{1F3FF}])+$/u.test(s) && /\p{Extended_Pictographic}/u.test(s) ? s : '🎧'; };
 
 async function leaderboard(action, body, env, json, request) {
   const id = typeof body.id === 'string' && /^[0-9a-f]{32}$/.test(body.id) ? body.id : null;
@@ -123,28 +129,32 @@ async function leaderboard(action, body, env, json, request) {
     if (!await known()) return json({ error: 'unknown' }, 404);
     const name = cleanName(body.name);
     if (!name) return json({ error: 'name' }, 400);
-    await env.DB.prepare('INSERT INTO lb_player (id, name, emoji, updated) VALUES (?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET emoji = excluded.emoji,'
+    await env.DB.prepare('INSERT INTO lb_player (id, name, emoji, updated, pid) VALUES (?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET emoji = excluded.emoji, pid = excluded.pid,'
       + ' updated = CASE WHEN lb_player.name = excluded.name THEN lb_player.updated ELSE excluded.updated END, name = excluded.name')   // nur ein neuer Name setzt Meldungen zurück
-      .bind(id, name, cleanEmoji(body.emoji), Date.now()).run();
+      .bind(id, name, cleanEmoji(body.emoji), Date.now(), await pidOf(id)).run();
     return json({ ok: true, name });
   }
   if (action === 'report') {
     const pid = typeof body.pid === 'string' && /^[0-9a-f]{16}$/.test(body.pid) ? body.pid : null;
     if (!pid) return json({ error: 'bad pid' }, 400);
-    const { results } = await env.DB.prepare('SELECT id FROM lb_player').all();
-    let target = null;
-    for (const r of results) if (await pidOf(r.id) === pid) { target = r.id; break; }
+    if (await bump(env, 'rep|' + await ipKey(request, env)) > REPORTS_PER_DAY) return json({ error: 'limit' }, 429);
+    // Kennung direkt nachschlagen (Spalte pid); ältere Einträge ohne pid einmalig nachtragen
+    let target = (await env.DB.prepare('SELECT id FROM lb_player WHERE pid = ?').bind(pid).first())?.id || null;
+    if (!target) {
+      const { results } = await env.DB.prepare('SELECT id FROM lb_player WHERE pid IS NULL').all();
+      for (const r of results) { const p = await pidOf(r.id); await env.DB.prepare('UPDATE lb_player SET pid = ? WHERE id = ?').bind(p, r.id).run(); if (p === pid) target = r.id; }
+    }
     if (!target) return json({ error: 'unknown' }, 404);
     if (target === id) return json({ error: 'self' }, 400);
     // Melder: sein Code (wenn bei der Bestenliste) – sonst der Anschluss (Prüfsumme, täglich neu). Jeder zählt pro Name einmal.
     const reporter = await player() ? 'c:' + id : 'i:' + await ipKey(request, env);
     const reason = ['insult', 'inappropriate', 'spam', 'other'].includes(body.reason) ? body.reason : 'other';
-    await env.DB.prepare('INSERT INTO lb_report (target, reporter, at, reason) VALUES (?, ?, ?, ?) ON CONFLICT(target, reporter) DO NOTHING').bind(target, reporter, Date.now(), reason).run();
+    await env.DB.prepare('INSERT INTO lb_report (target, reporter, at, reason) VALUES (?, ?, ?, ?) ON CONFLICT(target, reporter) DO UPDATE SET at = excluded.at, reason = excluded.reason').bind(target, reporter, Date.now(), reason).run();   // auch nach Namenswechsel erneut meldbar
     return json({ ok: true });
   }
   if (action === 'leave') {
     if (!id) return json({ error: 'bad id' }, 400);
-    await env.DB.batch([env.DB.prepare('DELETE FROM lb_report WHERE target = ?').bind(id), env.DB.prepare('DELETE FROM lb_score WHERE id = ?').bind(id), env.DB.prepare('DELETE FROM lb_high WHERE id = ?').bind(id), env.DB.prepare('DELETE FROM lb_streak WHERE id = ?').bind(id),
+    await env.DB.batch([env.DB.prepare("DELETE FROM lb_report WHERE target = ? OR reporter = 'c:' || ?").bind(id, id), env.DB.prepare('DELETE FROM lb_score WHERE id = ?').bind(id), env.DB.prepare('DELETE FROM lb_high WHERE id = ?').bind(id), env.DB.prepare('DELETE FROM lb_streak WHERE id = ?').bind(id),
       env.DB.prepare('DELETE FROM lb_player WHERE id = ?').bind(id)]);
     return json({ ok: true });
   }
@@ -181,7 +191,7 @@ async function leaderboard(action, body, env, json, request) {
     if (!LB_STREAK[body.game]) return json({ error: 'game' }, 400);
     const { results } = await env.DB.prepare('WITH r AS (SELECT s.id, p.name, p.emoji, s.streak AS score, s.at, ' + REP + ' FROM lb_streak s JOIN lb_player p ON p.id = s.id'
       + ' WHERE s.game = ?1 AND s.day >= ?2 AND s.streak > 0)'
-      + ' SELECT id, name, emoji, score, at, rep, (SELECT COUNT(*) FROM r r2 WHERE r2.score > r.score) + 1 AS rank FROM r ORDER BY score DESC, at ASC').bind(body.game, berlinDay(-1)).all();
+      + ' SELECT id, name, emoji, score, at, rep, RANK() OVER (ORDER BY score DESC) AS rank FROM r ORDER BY score DESC, at ASC').bind(body.game, berlinDay(-1)).all();
     return out(results, () => ({}));
   }
   if (action === 'list' && body.kind === 'high') {
@@ -194,7 +204,7 @@ async function leaderboard(action, body, env, json, request) {
         + ' FROM lb_high h JOIN lb_player p ON p.id = h.id WHERE h.game = ?1 AND h.cat LIKE ?2) WHERE n = 1'   // best = Muster der gültigen Kategorien
       : 'SELECT h.id, p.name, p.emoji, h.score, h.at, NULL AS cat, ' + REP + ' FROM lb_high h JOIN lb_player p ON p.id = h.id WHERE h.game = ?1 AND h.cat = ?2';
     const { results } = await env.DB.prepare('WITH r AS (' + src + ')'
-      + ' SELECT id, name, emoji, score, at, cat, rep, (SELECT COUNT(*) FROM r r2 WHERE r2.score > r.score) + 1 AS rank FROM r ORDER BY score DESC, at ASC').bind(...(best ? [body.game, typeof H.best === 'string' ? H.best : '%'] : [body.game, body.cat])).all();
+      + ' SELECT id, name, emoji, score, at, cat, rep, RANK() OVER (ORDER BY score DESC) AS rank FROM r ORDER BY score DESC, at ASC').bind(...(best ? [body.game, typeof H.best === 'string' ? H.best : '%'] : [body.game, body.cat])).all();
     return out(results, x => (x.cat ? { cat: x.cat } : {}));
   }
   if (action === 'list') {
@@ -204,7 +214,7 @@ async function leaderboard(action, body, env, json, request) {
     // Je Spieler: Punkte (heute bzw. Summe der Woche); bei Gleichstand steht vorne, wer früher fertig war
     const rows = 'SELECT s.id, p.name, p.emoji, SUM(s.score) AS score, COUNT(*) AS days, MAX(s.at) AS at, ' + REP + ' FROM lb_score s JOIN lb_player p ON p.id = s.id'
       + ' WHERE s.game = ?1 AND s.day >= ?2 AND s.day <= ?3 GROUP BY s.id';
-    const { results } = await env.DB.prepare('WITH r AS (' + rows + ') SELECT id, name, emoji, score, days, at, rep, (SELECT COUNT(*) FROM r r2 WHERE r2.score > r.score) + 1 AS rank FROM r ORDER BY score DESC, at ASC')
+    const { results } = await env.DB.prepare('WITH r AS (' + rows + ') SELECT id, name, emoji, score, days, at, rep, RANK() OVER (ORDER BY score DESC) AS rank FROM r ORDER BY score DESC, at ASC')
       .bind(game, from, to).all();
     return out(results, x => ({ days: x.days }), { from, to });
   }
@@ -452,7 +462,7 @@ export default {
     if (request.method === 'DELETE') {
       await env.DB.batch([env.DB.prepare('DELETE FROM sync WHERE id = ?').bind(id),
         env.DB.prepare('DELETE FROM lb_score WHERE id = ?').bind(id), env.DB.prepare('DELETE FROM lb_high WHERE id = ?').bind(id), env.DB.prepare('DELETE FROM lb_streak WHERE id = ?').bind(id),
-        env.DB.prepare('DELETE FROM lb_player WHERE id = ?').bind(id), env.DB.prepare('DELETE FROM lb_report WHERE target = ?').bind(id),
+        env.DB.prepare('DELETE FROM lb_player WHERE id = ?').bind(id), env.DB.prepare("DELETE FROM lb_report WHERE target = ? OR reporter = 'c:' || ?").bind(id, id),
         env.DB.prepare('DELETE FROM passkey WHERE id = ?').bind(id)]);
       return json({ ok: true });
     }
@@ -499,7 +509,7 @@ export default {
       env.DB.prepare('DELETE FROM lb_score WHERE id NOT IN (SELECT id FROM lb_player)'),
       env.DB.prepare('DELETE FROM lb_high WHERE id NOT IN (SELECT id FROM lb_player)'),
       env.DB.prepare('DELETE FROM lb_streak WHERE id NOT IN (SELECT id FROM lb_player)'),
-      env.DB.prepare('DELETE FROM lb_report WHERE target NOT IN (SELECT id FROM lb_player)'),
+      env.DB.prepare('DELETE FROM lb_report WHERE target NOT IN (SELECT id FROM lb_player) OR at < ?').bind(now - REPORT_KEEP),
       env.DB.prepare('DELETE FROM passkey WHERE id NOT IN (SELECT id FROM sync)'),
       env.DB.prepare("DELETE FROM passkey WHERE wrapped = '' AND created < ?").bind(now - 30 * 864e5),   // nie fertig verbunden
       env.DB.prepare('DELETE FROM pk_challenge WHERE exp < ?').bind(now),

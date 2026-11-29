@@ -266,5 +266,6 @@
     "Ausgeblendet – nur auf diesem Gerät.": "Oculto: solo en este dispositivo.",
     "Ausgeblendete verbergen": "Ocultar jugadores ocultos",
     "{n} ausgeblendet – anzeigen": "{n} ocultos – mostrar",
+    "Heute wurden von hier schon viele Namen gemeldet. Bitte versuch es morgen wieder.": "Hoy ya se han denunciado muchos nombres desde aquí. Vuelve a intentarlo mañana.",
   },
 };

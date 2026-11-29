@@ -107,9 +107,11 @@ const Board = (() => {
   const block = pid => { const b = blocked(); if (!b.includes(pid)) store.set('hub.lbBlock', [...b, pid].slice(-200)); };
   const unblock = pid => store.set('hub.lbBlock', blocked().filter(x => x !== pid));
   async function report(pid, reason) {
-    block(pid); actFor = null; actStep = null; undoPid = pid;
-    try { const id = await myId(); await post('report', id ? { id, pid, reason } : { pid, reason }); msg = tx('Danke! Die Meldung ist angekommen – der Spieler ist für dich ausgeblendet.'); fresh = true; }
-    catch (e) { msg = tx('Die Bestenliste ist gerade nicht erreichbar.'); fresh = false; }
+    actFor = null; actStep = null; undoPid = null;
+    try {
+      const id = await myId(); await post('report', id ? { id, pid, reason } : { pid, reason });
+      block(pid); msg = tx('Danke! Die Meldung ist angekommen – der Spieler ist für dich ausgeblendet.'); fresh = true;
+    } catch (e) { msg = e.message === 'limit' ? tx('Heute wurden von hier schon viele Namen gemeldet. Bitte versuch es morgen wieder.') : tx('Die Bestenliste ist gerade nicht erreichbar.'); fresh = false; }
     draw();
   }
   const query = () => {
@@ -146,22 +148,27 @@ const Board = (() => {
       nach jedem Abgleich aufrufen (js/sync.js, Sync.boardSend) */
   async function sendAll() { await Sync.boardSend(); sentAt = Date.now(); }
 
+  let again = false;   // während des Ladens eine andere Auswahl getroffen → danach gleich neu laden
   async function load(force) {
-    const key = JSON.stringify(query());
-    if (busy || (!force && data && key === loadedFor && Date.now() - loadedAt < 30000)) return;
-    const id = await myId();
+    const q = query(), key = JSON.stringify(q);
+    if (busy) { if (force || key !== loadedFor) again = true; return; }
+    if (!force && data && key === loadedFor && Date.now() - loadedAt < 30000) return;
     busy = true;
     try {
+      const id = await myId();
       let m = id ? mem(id) : null;
       if (id) await sendAll();                           // meldet nur, wenn mitgemacht wird
-      data = await post('list', id ? { id, ...query() } : query());
-      if (id && data.joined !== m.on) {                 // auf einem anderen Gerät mitgemacht/ausgetreten
-        m = data.joined ? { ...m, on: true } : blank(id); remember(m);
-        if (data.joined) { await sendAll(); data = await post('list', { id, ...query() }); }
+      let d = await post('list', id ? { id, ...q } : q);
+      if (id && d.joined !== m.on) {                    // auf einem anderen Gerät mitgemacht/ausgetreten
+        m = d.joined ? { ...m, on: true } : blank(id); remember(m);
+        if (d.joined) { await sendAll(); d = await post('list', { id, ...q }); }
       }
-      loadedAt = Date.now(); loadedFor = key; if (!fresh) { msg = ''; undoPid = null; }
+      // Ergebnis gehört zu einer inzwischen abgewählten Auswahl → verwerfen (sonst stünde es unter dem neuen Reiter)
+      if (key === JSON.stringify(query())) { data = d; loadedAt = Date.now(); loadedFor = key; if (!fresh) { msg = ''; undoPid = null; } }
+      else again = true;
     } catch { if (loadedFor !== key) data = null; msg = tx('Die Bestenliste ist gerade nicht erreichbar.'); }
     busy = false;
+    if (again) { again = false; return load(true); }
     draw();
   }
 
@@ -283,8 +290,8 @@ const Board = (() => {
         ${opts}
         ${hint ? `<p class="lb-hint">${hint}</p>` : ''}
       </div>
-      ${msg && data && !(fresh && needSave) ? `<div class="lb-msg${fresh ? ' ok' : ''}">${esc(msg)}${undoPid ? `<button class="lb-save" id="lbUndo">${tx('Rückgängig')}</button>` : ''}</div>` : ''}
-      ${needSave ? `<div class="lb-msg ok">${esc(fresh ? msg : tx('Dein Code ist noch nicht gesichert. Ohne ihn kommst du auf einem neuen Gerät nicht mehr an deine Daten.'))}<button class="lb-save" id="lbSave">${tx('Code sichern')} →</button></div>` : ''}
+      ${msg && data && !(fresh && needSave && !undoPid) ? `<div class="lb-msg${fresh ? ' ok' : ''}" role="status">${esc(msg)}${undoPid ? `<button class="lb-save" id="lbUndo">${tx('Rückgängig')}</button>` : ''}</div>` : ''}
+      ${needSave ? `<div class="lb-msg ok">${esc(fresh && !undoPid ? msg : tx('Dein Code ist noch nicht gesichert. Ohne ihn kommst du auf einem neuen Gerät nicht mehr an deine Daten.'))}<button class="lb-save" id="lbSave">${tx('Code sichern')} →</button></div>` : ''}
       <div class="lb-board">${body}</div>
       ${data ? `<div class="lb-foot">${tx('{n} Spieler', { n: num(data.n) })}${hide.length ? ` · <button class="lb-leave" id="lbUnblock">${showHidden ? tx('Ausgeblendete verbergen') : tx('{n} ausgeblendet – anzeigen', { n: hide.length })}</button>` : ''}${joined ? ` · <button class="lb-leave" id="lbLeave"><span class="lbl">${tx('Austreten')}</span></button>` : ''}</div>` : ''}
       ${bar}`;
@@ -312,6 +319,7 @@ const Board = (() => {
       const go = () => { actFor = actFor === el.dataset.lbPid ? null : el.dataset.lbPid; actStep = null; draw(); };
       el.onclick = go; el.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(); } };
     });
+    box.querySelector('.lb-act button')?.focus({ preventScroll: true });   // Tastatur/VoiceOver: gleich bei den neuen Aktionen weiter
     box.querySelectorAll('[data-lb-report]').forEach(b => b.onclick = () => { actStep = 'why'; draw(); });
     box.querySelectorAll('[data-lb-reason]').forEach(b => b.onclick = () => report(actFor, b.dataset.lbReason));
     box.querySelectorAll('[data-lb-block]').forEach(b => b.onclick = () => { block(actFor); undoPid = actFor; actFor = null; msg = tx('Ausgeblendet – nur auf diesem Gerät.'); fresh = true; draw(); });
@@ -325,6 +333,7 @@ const Board = (() => {
   /* ---------- Fenster ---------- */
   /** preset (aus der Adresse, z. B. von Needle Drop): „spiel/wertung/kategorie.stufe“ */
   function open(preset) {
+    if (!sheet.open) { msg = ''; fresh = false; undoPid = null; actFor = null; actStep = null; showHidden = false; }   // alte Meldungen nicht wieder zeigen
     const [game, view, cat] = String(preset || '').split('/');
     if (VIEWS[view]?.games.includes(game)) {
       sel.view = view; sel[view] = game;

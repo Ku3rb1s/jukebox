@@ -302,7 +302,9 @@ const Sync = (() => {
   function view(k, own) {
     const f = COMBINE[k], list = (others[k] || []).filter(Boolean);
     if (!st || !f || !list.length) return own;
-    return list.reduce((acc, v) => acc ? f(acc, v) : v, own && own.games ? own : null) || own;
+    // eigener Stand zählt mit, sobald er etwas enthält (nicht nur Werte mit „games“ – z. B. gr.diamonds { easy, normal, hard })
+    const has = o => !!o && typeof o === 'object' && Object.values(o).some(v => typeof v === 'number' ? v > 0 : !!v && typeof v === 'object');
+    return list.reduce((acc, v) => acc ? f(acc, v) : v, has(own) ? own : null) || own;
   }
   const onStatus = f => { listeners.add(f); return () => listeners.delete(f); };
 

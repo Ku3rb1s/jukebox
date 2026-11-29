@@ -21,7 +21,8 @@ CREATE TABLE IF NOT EXISTS lb_player (
   id TEXT PRIMARY KEY,
   name TEXT NOT NULL,
   emoji TEXT NOT NULL,
-  updated INTEGER NOT NULL
+  updated INTEGER NOT NULL,
+  pid TEXT                 -- öffentliche Kennung (Melden/Ausblenden), aus der Prüfsumme abgeleitet
 );
 CREATE TABLE IF NOT EXISTS lb_score (
   id TEXT NOT NULL,
@@ -53,6 +54,8 @@ CREATE TABLE IF NOT EXISTS lb_streak (
   at INTEGER NOT NULL,
   PRIMARY KEY (id, game)
 );
+CREATE INDEX IF NOT EXISTS lb_streak_day ON lb_streak(game, day);
+-- lb_player.pid: Index nur per Migration (migrations/2026-11-29-player-pid.sql), weil ältere Datenbanken die Spalte erst bekommen
 
 -- Gemeldete Namen der Bestenliste. reporter = 'c:' + Prüfsumme (Mitspieler) oder 'i:' + Anschluss-Prüfsumme (täglich neu).
 -- Ab 3 Meldungen seit der letzten Namensänderung (lb_player.updated) wird der Name ausgeblendet. Austreten löscht die Meldungen.

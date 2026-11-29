@@ -266,5 +266,6 @@
     "Ausgeblendet – nur auf diesem Gerät.": "Hidden – on this device only.",
     "Ausgeblendete verbergen": "Hide hidden players",
     "{n} ausgeblendet – anzeigen": "{n} hidden – show",
+    "Heute wurden von hier schon viele Namen gemeldet. Bitte versuch es morgen wieder.": "Many names have already been reported from here today. Please try again tomorrow.",
   },
 };

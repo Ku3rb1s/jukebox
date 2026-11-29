@@ -266,5 +266,6 @@
     "Ausgeblendet – nur auf diesem Gerät.": "Skjult – bare på denne enheten.",
     "Ausgeblendete verbergen": "Skjul skjulte spillere",
     "{n} ausgeblendet – anzeigen": "{n} skjult – vis",
+    "Heute wurden von hier schon viele Namen gemeldet. Bitte versuch es morgen wieder.": "Mange navn er allerede rapportert herfra i dag. Prøv igjen i morgen.",
   },
 };

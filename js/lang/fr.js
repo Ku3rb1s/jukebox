@@ -266,5 +266,6 @@
     "Ausgeblendet – nur auf diesem Gerät.": "Masqué – sur cet appareil uniquement.",
     "Ausgeblendete verbergen": "Masquer les joueurs masqués",
     "{n} ausgeblendet – anzeigen": "{n} masqué(s) – afficher",
+    "Heute wurden von hier schon viele Namen gemeldet. Bitte versuch es morgen wieder.": "Beaucoup de noms ont déjà été signalés d’ici aujourd’hui. Réessaie demain.",
   },
 };
