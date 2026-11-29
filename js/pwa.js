@@ -275,7 +275,7 @@ window.countUp = (el, to, fmt = String) => {
     ['Hit or Miss', 'hit-or-miss/', 'icon-192.png?v=1'],
     ['On Tour', 'on-tour/', 'icon-192.png?v=2'],
     // ['Piano Rain', 'piano-rain/', 'icon-192.png?v=1'],   // vorübergehend ausgeblendet (28.11.2026)
-    ['Musik-Bingo', 'musik-bingo-lobby/', 'icon-192.png'],
+    ['Bingo', 'musik-bingo-lobby/', 'icon-192.png'],
   ];
   const start = () => {
     if (document.getElementById('hubTitle')) return;                            // Jukebox selbst

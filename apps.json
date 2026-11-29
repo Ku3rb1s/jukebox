@@ -4,7 +4,7 @@
   "apps": [
     {
       "id": "musik-bingo",
-      "name": "Musik-Bingo",
+      "name": "Bingo",
       "url": "https://jukeboxquiz.de/musik-bingo-lobby/",
       "icon": "https://jukeboxquiz.de/musik-bingo-lobby/icon-192.png",
       "color": "#ff5a7a",
