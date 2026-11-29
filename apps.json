@@ -93,6 +93,21 @@
       "tags": ["solo", "nologin"]
     },
     {
+      "id": "encore",
+      "name": "Encore",
+      "url": "https://jukeboxquiz.de/encore/",
+      "icon": "https://jukeboxquiz.de/encore/icon-192.png?v=2",
+      "color": "#22d3c5",
+      "desc": {
+        "de": "Das Kartenspiel mit Songs: Leg den passenden Song ab – Jahrzehnt, Genre oder Interpret. Gegen Computer-Gegner.",
+        "en": "The card game with songs: play a matching song – decade, genre or artist. Against computer opponents.",
+        "fr": "Le jeu de cartes avec des chansons : pose le bon morceau – décennie, genre ou artiste. Contre l’ordinateur.",
+        "es": "El juego de cartas con canciones: juega la canción que encaje – década, género o artista. Contra la máquina.",
+        "nb": "Kortspillet med sanger: legg en sang som passer – tiår, sjanger eller artist. Mot datamaskinen."
+      },
+      "tags": ["solo", "nologin"]
+    },
+    {
       "id": "piano-rain",
       "hidden": true,
       "name": "Piano Rain",
