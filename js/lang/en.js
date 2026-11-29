@@ -253,5 +253,8 @@
     "Dein Name wurde mehrfach gemeldet und ist für andere ausgeblendet. Mit einem neuen Namen bist du wieder sichtbar.": "Your name was reported several times and is hidden from others. Choose a new name to be visible again.",
     "{n} ausgeblendet – wieder zeigen": "{n} hidden – show again",
     "Datenschutz": "Privacy",
+    "Namen melden?": "Report name?",
+    "Melden": "Report",
+    "Der Spieler ist danach für dich ausgeblendet. Nach mehreren Meldungen wird sein Name für alle ausgeblendet.": "The player will then be hidden for you. After several reports, their name is hidden for everyone.",
   },
 };

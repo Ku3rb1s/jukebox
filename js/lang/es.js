@@ -253,5 +253,8 @@
     "Dein Name wurde mehrfach gemeldet und ist für andere ausgeblendet. Mit einem neuen Namen bist du wieder sichtbar.": "Tu nombre ha sido denunciado varias veces y está oculto para los demás. Elige otro nombre para volver a ser visible.",
     "{n} ausgeblendet – wieder zeigen": "{n} ocultos – volver a mostrar",
     "Datenschutz": "Privacidad",
+    "Namen melden?": "¿Denunciar el nombre?",
+    "Melden": "Denunciar",
+    "Der Spieler ist danach für dich ausgeblendet. Nach mehreren Meldungen wird sein Name für alle ausgeblendet.": "Después, el jugador quedará oculto para ti. Tras varias denuncias, su nombre se oculta para todos.",
   },
 };

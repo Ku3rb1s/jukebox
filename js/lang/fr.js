@@ -253,5 +253,8 @@
     "Dein Name wurde mehrfach gemeldet und ist für andere ausgeblendet. Mit einem neuen Namen bist du wieder sichtbar.": "Ton nom a été signalé plusieurs fois et il est masqué pour les autres. Choisis un nouveau nom pour être de nouveau visible.",
     "{n} ausgeblendet – wieder zeigen": "{n} masqué(s) – réafficher",
     "Datenschutz": "Confidentialité",
+    "Namen melden?": "Signaler le nom ?",
+    "Melden": "Signaler",
+    "Der Spieler ist danach für dich ausgeblendet. Nach mehreren Meldungen wird sein Name für alle ausgeblendet.": "Le joueur sera ensuite masqué pour toi. Après plusieurs signalements, son nom est masqué pour tous.",
   },
 };

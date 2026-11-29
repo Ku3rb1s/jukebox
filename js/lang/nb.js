@@ -253,5 +253,8 @@
     "Dein Name wurde mehrfach gemeldet und ist für andere ausgeblendet. Mit einem neuen Namen bist du wieder sichtbar.": "Navnet ditt er rapportert flere ganger og er skjult for andre. Velg et nytt navn for å bli synlig igjen.",
     "{n} ausgeblendet – wieder zeigen": "{n} skjult – vis igjen",
     "Datenschutz": "Personvern",
+    "Namen melden?": "Rapportere navnet?",
+    "Melden": "Rapporter",
+    "Der Spieler ist danach für dich ausgeblendet. Nach mehreren Meldungen wird sein Name für alle ausgeblendet.": "Spilleren skjules da for deg. Etter flere rapporter skjules navnet for alle.",
   },
 };
