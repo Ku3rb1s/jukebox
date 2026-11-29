@@ -23,6 +23,7 @@ const Sync = (() => {
     [/^jb\.profile$/, 'latest'],
     [/^jb\.lbOn$/, 'latest'],                       // in der Bestenliste mitmachen (ja/nein) – gilt für alle Geräte mit dem Code
     [/^(mq|hub)\.(theme|lang)$/, 'latest'],
+    [/^hub\.order$/, 'latest'],                     // eigene Reihenfolge der Spiele in der Jukebox
     [/^(mq|oon)\.best2\./, 'max'],
     [/^(gr|hom)\.best\./, 'max'],
     [/^mq\.dailyBest$/, 'max'],

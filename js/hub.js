@@ -94,10 +94,26 @@ async function load() {
   try { DATA = await (await fetch('apps.json?v=' + Date.now().toString(36).slice(0, 5))).json(); }
   catch { $('#apps').innerHTML = `<p class="hub-foot">${tx('Die Spieleliste konnte nicht geladen werden.')}</p>`; return; }
   DATA.apps = DATA.apps.filter(a => !a.hidden);   // „hidden“: vorübergehend ausgeblendet (z. B. Piano Rain) – Web und App
+  DATA.base = DATA.apps.map(a => a.id);           // Reihenfolge aus apps.json (für „Zurücksetzen“ und neue Spiele)
+  render();
+}
+/* Eigene Reihenfolge der Spiele (hub.order, in der App einstellbar, wird abgeglichen). Neue Spiele, die noch nicht
+   in der Liste stehen, kommen an ihren Platz aus apps.json (hinter das Spiel, das dort davor steht). */
+function sortApps() {
+  const order = store.get('hub.order');
+  if (!Array.isArray(order) || !order.length) { DATA.apps.sort((a, b) => DATA.base.indexOf(a.id) - DATA.base.indexOf(b.id)); return; }
+  const ids = order.filter(id => DATA.base.includes(id));
+  DATA.base.forEach((id, i) => { if (!ids.includes(id)) { const prev = DATA.base.slice(0, i).reverse().find(p => ids.includes(p)); ids.splice(prev ? ids.indexOf(prev) + 1 : 0, 0, id); } });
+  DATA.apps.sort((a, b) => ids.indexOf(a.id) - ids.indexOf(b.id));
+}
+/** Reihenfolge setzen (App: Einstellungen → Reihenfolge); null = wie in apps.json */
+function setAppOrder(ids) {
+  store.set('hub.order', Array.isArray(ids) ? ids : []);   // leer = wie in apps.json (leer statt löschen, damit es sich auch auf andere Geräte überträgt)
   render();
 }
 function render() {
   if (!DATA) return;
+  sortApps();
   const pick = o => (o && (o[LANG] || o.de)) || '';
   document.title = DATA.title;
   $('#hubTitle').textContent = DATA.title;
