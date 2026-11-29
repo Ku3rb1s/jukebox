@@ -26,3 +26,12 @@ class_name = "EncoreRoom"
 [[migrations]]
 tag = "enc-v1"
 new_sqlite_classes = ["EncoreRoom"]
+
+# Bingo-Lobbys (früher Firebase): ein Raum je Lobby (Durable Object mit SQLite-Speicher), siehe bingo-room.js
+[[durable_objects.bindings]]
+name = "MB"
+class_name = "BingoRoom"
+
+[[migrations]]
+tag = "mb-v1"
+new_sqlite_classes = ["BingoRoom"]

@@ -41,7 +41,8 @@
 // Prüfsumme aus IP + geheimem Schlüssel (SALT) + Datum. Sie wechselt täglich und wird am nächsten Tag gelöscht.
 
 const ALLOWED = ['https://ku3rb1s.github.io', 'https://jukeboxquiz.de', 'https://www.jukeboxquiz.de', 'http://127.0.0.1:8890', 'http://127.0.0.1:8891', 'http://127.0.0.1:8892', 'http://127.0.0.1:8893', 'http://127.0.0.1:8894',
-  'http://localhost:8890', 'http://localhost:8891', 'http://localhost:8892', 'http://localhost:8893', 'http://localhost:8894', 'http://127.0.0.1:8897', 'http://localhost:8897'];
+  'http://localhost:8890', 'http://localhost:8891', 'http://localhost:8892', 'http://localhost:8893', 'http://localhost:8894', 'http://127.0.0.1:8897', 'http://localhost:8897',
+  'http://127.0.0.1:8888', 'http://localhost:8888'];
 const MAX = 300_000;                         // höchstens ~300 KB pro Code (normal sind 10–50 KB)
 const KEEP = 180 * 864e5;                    // 6 Monate ohne Benutzung → löschen
 const KEEP_UNUSED = 14 * 864e5;              // nie wieder abgeglichen → nach 14 Tagen löschen
@@ -451,6 +452,35 @@ async function encore(path, request, env, json, origin) {
   return env.ENC.get(env.ENC.idFromName(m[1])).fetch(request);
 }
 
+// Bingo-Lobbys: ein Raum je Lobby (Durable Object, siehe bingo-room.js) – früher Firebase
+export { BingoRoom } from './bingo-room.js';
+import { newBingoCode, bingoUid } from './bingo-room.js';
+const BINGO_LOBBIES_PER_DAY = 30;
+async function bingo(path, request, env, json, origin) {
+  if (path === '/mb/room') {
+    if (request.method !== 'POST') return json({ error: 'method' }, 405);
+    let body; try { body = JSON.parse((await request.text()).slice(0, 500)); } catch { return json({ error: 'bad json' }, 400); }
+    const uid = await bingoUid(body?.key);
+    if (!uid) return json({ error: 'key' }, 400);
+    const want = typeof body.code === 'string' && /^[A-Z0-9]{4,8}$/.test(body.code) ? body.code : null;
+    try {   // höchstens BINGO_LOBBIES_PER_DAY neue Lobbys pro Anschluss und Tag (fehlt die Tabelle, z. B. lokal, geht es ohne)
+      const k = 'mb:' + (await ipKey(request, env)).slice(0, 29);
+      if (await bump(env, k) > BINGO_LOBBIES_PER_DAY) return json({ error: 'limit' }, 429);
+    } catch {}
+    for (let i = 0; i < (want ? 1 : 6); i++) {
+      const code = want || newBingoCode();
+      const r = await env.MB.get(env.MB.idFromName(code)).fetch('https://room/init', { method: 'POST', body: JSON.stringify({ uid }) });
+      if (r.ok) return json({ code });
+    }
+    return json({ error: want ? 'taken' : 'busy' }, want ? 409 : 503);
+  }
+  const m = path.match(/^\/mb\/ws\/([A-Z0-9]{4,8})$/);
+  if (!m) return json({ error: 'not found' }, 404);
+  if (request.headers.get('Upgrade') !== 'websocket') return json({ error: 'websocket' }, 426);
+  if (!ALLOWED.includes(origin) && !devOrigin(origin, env)) return json({ error: 'origin' }, 403);
+  return env.MB.get(env.MB.idFromName(m[1])).fetch(request);
+}
+
 export default {
   async fetch(request, env) {
     const origin = request.headers.get('Origin') || '';
@@ -466,6 +496,7 @@ export default {
 
     const path = new URL(request.url).pathname;
     if (path.startsWith('/enc/')) return encore(path, request, env, json, origin);
+    if (path.startsWith('/mb/')) return bingo(path, request, env, json, origin);
     const lb = path.match(/^\/lb\/(join|leave|score|high|streak|list|report)$/);
     if (lb) {
       if (request.method !== 'POST') return json({ error: 'method' }, 405);
