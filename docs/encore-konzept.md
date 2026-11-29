@@ -110,12 +110,13 @@ fliegen mit Schwung auf den Teller, die Hand ist ein Fächer, der sich beim Anti
 - Regeln, Kartenstapel und Computer-Gegner einmal als klar beschriebene Logik – im Web (JavaScript) und nativ (Swift)
   gleich umgesetzt, mit gemeinsamen Tests (gleicher Zufalls-Startwert → gleicher Spielverlauf), wie bei On Tour/Advent.
 
-### Lobby (Firebase, wie Bingo)
-- **Der Gastgeber rechnet** (wie der Bingo-Spielleiter): Er hält den Stapel, prüft Züge, führt die Computer-Gegner.
-- **Verdeckte Karten bleiben verdeckt:** Jede Hand liegt unter `hands/<spieler>` – lesen darf nur dieser Spieler und der
-  Gastgeber (Datenbank-Regeln). Der Stapel liegt nur beim Gastgeber. Spieler schreiben nur ihren Zug nach `moves/<spieler>`.
+### Lobby (Cloudflare Durable Objects – Entscheidung 29.11.2026, siehe `backlog.md`)
+- Nicht Firebase wie Bingo, sondern ein Raum pro Spiel als Durable Object im Worker `jukebox-sync` (WebSocket, Hibernation-API),
+  kostenlos und ohne Grenze von 100 Plätzen.
+- **Der Raum rechnet** (statt des Gastgeber-Handys): Er hält Stapel und Hände, prüft Züge und führt die Computer-Gegner.
+  So bleiben verdeckte Karten wirklich verdeckt – jedes Handy bekommt nur die eigene Hand.
+- Spieler schicken nur ihren Zug; der Raum schickt allen den neuen Stand (ohne fremde Hände).
 - Datenmenge pro Zug winzig (< 1 KB) – ein Spiel mit 6 Spielern ≈ 200–400 KB.
-- Verbindungen: 6 Spieler = 6 Plätze der 100 (siehe `backlog.md`, Lobby-Kapazität).
 - Wer die Verbindung verliert, wird nach 30 s von einem Computer-Gegner vertreten und kann jederzeit wieder einsteigen.
 
 ### Speicher & Abgleich
