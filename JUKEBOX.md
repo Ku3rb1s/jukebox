@@ -152,6 +152,14 @@ Regeln:
 - Nach neuen Songs das Skript erneut laufen lassen (Zwischenstand in `scripts/.cache/`, Bericht `scripts/.cache/covers-report.txt`).
   `COVER_GAMES=Gold-Record` (oder `Older-or-Newer`) prüft nur ein Spiel.
 
+## Genres (Gold Record, Hit or Miss, On Tour, Encore, iOS-App)
+
+- Alle lesen `Gold-Record/data/genres.json` (bzw. `g` in `more.json` / `tracks.json`). Deezer liefert nur das Album-Genre, oft falsch
+  („Alternative“ → Billie Eilish als Rock, Sampler → Toto als Pop). Darum gilt die geprüfte Liste `Gold-Record/scripts/genre-fix.js`
+  (je Interpret, Ausnahmen je Song) – `build-genres.js` legt sie über die Deezer-Genres (auch in `more.json`), Encore liest sie direkt.
+- Gegenprüfung: `node scripts/check-genres-mb.js` in Gold Record (MusicBrainz, Bericht `data/genres-report.txt`), Abweichungen
+  von Hand in `genre-fix.js` entscheiden. Danach `build-genres.js`, Hit or Miss und On Tour neu bauen, `DATA_V` erhöhen.
+
 ## Neue Songs (automatisch)
 
 - Needle Drop: GitHub-Automatik `update-billions.yml`, monatlich (Milliarden-Liste).
