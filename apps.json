@@ -9,11 +9,11 @@
       "icon": "https://jukeboxquiz.de/musik-bingo-lobby/icon-192.png",
       "color": "#ff5a7a",
       "desc": {
-        "de": "Musik-Bingo mit Karten fürs Handy: Lobby per QR-Code, Live-Sync und Tipps.",
-        "en": "Music bingo with cards on your phone: QR-code lobby, live sync and hints.",
-        "fr": "Bingo musical sur le téléphone : lobby par QR code, synchro en direct et indices.",
-        "es": "Bingo musical en el móvil: sala por código QR, sincronización en directo y pistas.",
-        "nb": "Musikkbingo på mobilen: lobby via QR-kode, live-synk og hint."
+        "de": "Bingo mit Songs für den Spieleabend – jeder spielt am eigenen Handy.",
+        "en": "Song bingo for game night – everyone plays on their own phone.",
+        "fr": "Le bingo musical pour vos soirées – chacun joue sur son téléphone.",
+        "es": "Bingo de canciones para la noche de juegos – cada uno con su móvil.",
+        "nb": "Sangbingo til spillkvelden – alle spiller på sin egen mobil."
       },
       "tags": ["group", "lobby", "spotify"]
     },
@@ -24,11 +24,11 @@
       "icon": "https://jukeboxquiz.de/needle-drop/icon-192.png?v=5",
       "color": "#f59e0b",
       "desc": {
-        "de": "Erkennst du den Song in 0,1 Sekunden? 22 Kategorien und eine Tägliche Challenge.",
-        "en": "Can you name the song in 0.1 seconds? 22 categories and a daily challenge.",
-        "fr": "Reconnais-tu le morceau en 0,1 seconde ? 22 catégories et un défi du jour.",
-        "es": "¿Reconoces la canción en 0,1 segundos? 22 categorías y un reto diario.",
-        "nb": "Kjenner du igjen sangen på 0,1 sekund? 22 kategorier og dagens utfordring."
+        "de": "Erkennst du den Song in 0,1 Sekunden?",
+        "en": "Can you name the song in 0.1 seconds?",
+        "fr": "Reconnais-tu la chanson en 0,1 seconde ?",
+        "es": "¿Reconoces la canción en 0,1 segundos?",
+        "nb": "Kjenner du igjen sangen på 0,1 sekund?"
       },
       "tags": ["solo", "daily", "nologin"]
     },
@@ -39,11 +39,11 @@
       "icon": "https://jukeboxquiz.de/older-or-newer/icon-192.png?v=4",
       "color": "#22c55e",
       "desc": {
-        "de": "Kam der Song vor oder nach dem letzten raus? Über 2.000 Hits von 1954 bis heute.",
-        "en": "Did the song come out before or after the last one? Over 2,000 hits since 1954.",
-        "fr": "Sorti avant ou après le précédent ? Plus de 2 000 tubes depuis 1954.",
-        "es": "¿La canción salió antes o después de la anterior? Más de 2000 éxitos desde 1954.",
-        "nb": "Kom sangen ut før eller etter den forrige? Over 2000 hits fra 1954 til i dag."
+        "de": "Kam der Song vor oder nach dem letzten raus?",
+        "en": "Did the song come out before or after the last one?",
+        "fr": "La chanson est-elle sortie avant ou après la précédente ?",
+        "es": "¿La canción salió antes o después de la anterior?",
+        "nb": "Kom sangen før eller etter den forrige?"
       },
       "tags": ["solo", "nologin"]
     },
@@ -54,11 +54,11 @@
       "icon": "https://jukeboxquiz.de/gold-record/icon-192.png?v=2",
       "color": "#2f5bff",
       "desc": {
-        "de": "15 Stufen bis zum Diamanten: Songs erkennen, Interpreten und Jahre raten.",
-        "en": "15 levels from cassette to Diamond: recognise songs, guess artists and years.",
-        "fr": "15 paliers jusqu’au Diamant : reconnais les chansons, devine artistes et années.",
-        "es": "15 niveles del casete al Diamante: reconoce canciones, adivina artistas y años.",
-        "nb": "15 trinn fra kassett til Diamant: kjenn igjen sanger, gjett artister og år."
+        "de": "15 Fragen bis zur Diamant-Platte.",
+        "en": "15 questions to a diamond record.",
+        "fr": "15 questions jusqu’au disque de diamant.",
+        "es": "15 preguntas hasta el disco de diamante.",
+        "nb": "15 spørsmål til diamantplate."
       },
       "tags": ["solo", "daily", "nologin"]
     },
@@ -69,11 +69,11 @@
       "icon": "https://jukeboxquiz.de/hit-or-miss/icon-192.png?v=1",
       "color": "#d946ef",
       "desc": {
-        "de": "Ein Song, eine Behauptung: Stimmt’s? Wisch nach rechts (Hit) oder links (Miss).",
-        "en": "One song, one claim: true? Swipe right for Hit, left for Miss.",
-        "fr": "Un morceau, une affirmation : vrai ? Glisse à droite pour Hit, à gauche pour Miss.",
-        "es": "Una canción, una afirmación: ¿cierto? Desliza a derecha (Hit) o izquierda (Miss).",
-        "nb": "Én sang, én påstand: stemmer det? Sveip til høyre for Hit, til venstre for Miss."
+        "de": "Stimmt die Behauptung zum Song? Hit oder Miss.",
+        "en": "Is the claim about the song true? Hit or miss.",
+        "fr": "L’affirmation sur la chanson est-elle vraie ? Hit or miss.",
+        "es": "¿Es cierta la frase sobre la canción? Hit o miss.",
+        "nb": "Stemmer påstanden om sangen? Hit eller miss."
       },
       "tags": ["solo", "daily", "nologin"]
     },
@@ -84,11 +84,11 @@
       "icon": "https://jukeboxquiz.de/on-tour/icon-192.png?v=2",
       "color": "#e11d48",
       "desc": {
-        "de": "24 Stationen von 1956 bis heute plus Touren mit deinen Stars – sammle Sterne.",
-        "en": "24 stops from 1956 to today plus tours with your favourite artists – collect stars.",
-        "fr": "24 étapes depuis 1956 et des tournées avec tes stars – gagne des étoiles.",
-        "es": "24 paradas desde 1956 y giras con tus artistas favoritos: gana estrellas.",
-        "nb": "24 stopp fra 1956 til i dag og turneer med favorittartistene dine – samle stjerner."
+        "de": "Eine Reise durch die Musikgeschichte – Station für Station.",
+        "en": "A journey through music history – stop by stop.",
+        "fr": "Un voyage dans l’histoire de la musique – étape par étape.",
+        "es": "Un viaje por la historia de la música – parada a parada.",
+        "nb": "En reise gjennom musikkhistorien – stopp for stopp."
       },
       "tags": ["solo", "nologin"]
     },
