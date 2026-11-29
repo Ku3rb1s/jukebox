@@ -32,7 +32,7 @@
     <ul>
       <li>Keine Anmeldung, keine Werbung, kein Tracking, keine Analyse-Werkzeuge, keine Cookies zur Wiedererkennung.</li>
       <li>Spielstände, Einstellungen und Profil (Name und Emoji) bleiben auf deinem Gerät.</li>
-      <li>Nur wenn du es selbst einschaltest, gehen Daten an einen Server: beim Abgleich zwischen Geräten (verschlüsselt), bei der Bestenliste (öffentlich) und bei Musik-Bingo-Lobbys.</li>
+      <li>Nur wenn du es selbst einschaltest, gehen Daten an einen Server: beim Abgleich zwischen Geräten (verschlüsselt), bei der Bestenliste (öffentlich) und bei Bingo-Lobbys.</li>
     </ul>
 
     <h2>Verantwortlich</h2>
@@ -53,6 +53,8 @@
     <p><b>Passkeys</b> (freiwillig): Ein Passkey kann deinen Code aufschließen. Gespeichert werden der öffentliche Schlüssel des Passkeys und dein
       Code – verschlüsselt mit einem Geheimnis, das nur dein Passkey kennt –, dazu ein Gerätename für die Liste deiner Passkeys und
       wann er angelegt und zuletzt benutzt wurde. Gegen Missbrauch zählen wir fehlgeschlagene Anmeldungen pro Anschluss und Tag (Prüfsumme, keine IP-Adresse).</p>
+    <p><b>Geräteliste:</b> Damit du siehst, wo dein Code benutzt wird, steht im verschlüsselten Datenblock für jedes Gerät der Gerätetyp mit
+      Browser bzw. „App“ und der Tag der letzten Nutzung – auch das kann nur lesen, wer den Code hat.</p>
 
     <h2>Bestenliste – freiwillig und öffentlich</h2>
     <p>Wenn du bei der Bestenliste mitmachst, sind dein <b>Name, dein Emoji und deine Ergebnisse</b> (Tages-Challenges, Rekorde, Serien)
@@ -68,11 +70,14 @@
       <b>Cover Art Archive / MusicBrainz</b> (MetaBrainz Foundation) geladen. Diese Dienste erhalten dabei – wie bei jedem Abruf im Internet –
       deine IP-Adresse und technische Angaben deines Browsers. Es gelten deren Datenschutzbestimmungen.</p>
 
-    <h2>Musik-Bingo</h2>
+    <h2>Bingo</h2>
     <ul>
-      <li><b>Lobbys:</b> Für Bingo-Runden mit mehreren Handys nutzen wir die Firebase Realtime Database (Google Ireland Ltd.) in der EU
-        (europe-west1) mit anonymer Anmeldung – ohne E-Mail oder Konto. Gespeichert werden der Spielername, die Bingo-Karte, markierte Felder
-        und der Spielstand der Lobby. Die Lobby wird gelöscht, wenn der Spielleiter sie schließt oder eine neue eröffnet.</li>
+      <li><b>Lobbys:</b> Für Bingo-Runden mit mehreren Handys läuft jede Lobby als eigener Raum auf unserem Server (Cloudflare Workers /
+        Durable Objects, Cloudflare, Inc.) – ohne Anmeldung, E-Mail oder Konto. Jedes Gerät bekommt dafür eine zufällige Kennung, die nur auf dem
+        Gerät liegt. Gespeichert werden der Spielername, die Bingo-Karte, markierte Felder, Tipps und der Spielstand der Lobby. Eine Lobby wird
+        gelöscht, wenn der Spielleiter sie schließt oder eine neue eröffnet, spätestens 24 Stunden nach der letzten Änderung.</li>
+      <li>Gegen Missbrauch zählen wir neue Lobbys, Beitritte und falsch eingegebene Lobby-Codes pro Internetanschluss – über eine Prüfsumme
+        aus IP-Adresse, geheimem Schlüssel und Datum; die IP-Adresse selbst wird nicht gespeichert, die Zähler werden spätestens am nächsten Tag gelöscht.</li>
       <li><b>Spotify</b> (nur für Spielleiter, freiwillig): Wer die Musik über Spotify abspielt, meldet sich direkt bei Spotify an
         (Spotify AB, Schweden). Die Anmeldung bleibt auf dem Gerät des Spielleiters; wir erhalten keine Spotify-Daten.</li>
       <li><b>Deezer</b> als Alternative: Playlists und Hörproben kommen direkt von Deezer (siehe oben), ohne Konto.</li>
@@ -100,7 +105,7 @@
     <ul>
       <li>No sign-up, no ads, no tracking, no analytics, no tracking cookies.</li>
       <li>Progress, settings and your profile (name and emoji) stay on your device.</li>
-      <li>Data only goes to a server if you turn it on yourself: syncing between devices (encrypted), the leaderboard (public) and Music Bingo lobbies.</li>
+      <li>Data only goes to a server if you turn it on yourself: syncing between devices (encrypted), the leaderboard (public) and Bingo lobbies.</li>
     </ul>
     <h2>Controller</h2>
     <p>Nik Rüggeberg<br>Email: <a href="mailto:nikrueggeberg00@gmail.com">nikrueggeberg00@gmail.com</a></p>
@@ -119,9 +124,11 @@
     <h2>Music and covers from other services</h2>
     <p>Previews, song info and covers are loaded directly from <b>Deezer</b> (Deezer S.A.) and partly from the <b>Cover Art Archive / MusicBrainz</b>
       (MetaBrainz Foundation). Like any web request, these services receive your IP address and technical browser data; their privacy policies apply.</p>
-    <h2>Music Bingo</h2>
-    <p>Lobbies use the Firebase Realtime Database (Google Ireland Ltd.) in the EU with anonymous sign-in. We store player names, cards, marked squares
-      and the lobby state; a lobby is deleted when the host closes it or opens a new one. Hosts who play music via <b>Spotify</b> sign in directly
+    <h2>Bingo</h2>
+    <p>Each lobby runs as its own room on our server (Cloudflare Workers / Durable Objects, Cloudflare, Inc.) – no sign-in, email or account; each device
+      gets a random ID that stays on the device. We store player names, cards, marked squares, guesses and the lobby state; a lobby is deleted when the host
+      closes it or opens a new one, at the latest 24 hours after the last change. Against abuse we count new lobbies, joins and wrong lobby codes per
+      connection using a daily checksum of IP address and a secret key – the IP address itself is not stored. Hosts who play music via <b>Spotify</b> sign in directly
       with Spotify on their own device; we receive no Spotify data. The app uses the <b>camera</b> only to scan a lobby’s QR code; the image is neither stored nor sent.</p>
     <h2>iPhone and iPad app</h2>
     <p>The app shows the same content as jukeboxquiz.de and uses the same storage. Daily reminders are <b>local notifications</b> scheduled on the device.
