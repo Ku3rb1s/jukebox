@@ -54,6 +54,15 @@ CREATE TABLE IF NOT EXISTS lb_streak (
   PRIMARY KEY (id, game)
 );
 
+-- Gemeldete Namen der Bestenliste. reporter = 'c:' + Prüfsumme (Mitspieler) oder 'i:' + Anschluss-Prüfsumme (täglich neu).
+-- Ab 3 Meldungen seit der letzten Namensänderung (lb_player.updated) wird der Name ausgeblendet. Austreten löscht die Meldungen.
+CREATE TABLE IF NOT EXISTS lb_report (
+  target TEXT NOT NULL,
+  reporter TEXT NOT NULL,
+  at INTEGER NOT NULL,
+  PRIMARY KEY (target, reporter)
+);
+
 -- Passkeys (freiwillig): schließen den Code auf. wrapped = der Code, im Browser mit dem PRF-Geheimnis des Passkeys verschlüsselt –
 -- ohne den Passkey wertlos. public_key = öffentlicher Schlüssel des Passkeys (SPKI, Base64) zum Prüfen der Anmeldung.
 -- id = Prüfsumme des Codes wie in sync (für Liste/Löschen und zum Aufräumen). wrapped = '' → ausstehend (Einrichten noch nicht

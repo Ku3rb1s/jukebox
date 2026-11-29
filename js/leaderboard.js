@@ -98,6 +98,16 @@ const Board = (() => {
   };
 
   let data = null, busy = false, joining = false, msg = '', fresh = false, loadedAt = 0, loadedFor = '', nameTimer = 0, sentAt = 0;
+  // Melden / Ausblenden: Einträge antippen → Aktionen. Ausgeblendete Spieler (pid) nur auf diesem Gerät gemerkt (hub.lbBlock).
+  let actFor = null;
+  const blocked = () => store.get('hub.lbBlock') || [];
+  const block = pid => { const b = blocked(); if (!b.includes(pid)) store.set('hub.lbBlock', [...b, pid].slice(-200)); };
+  async function report(pid) {
+    block(pid); actFor = null;
+    try { const id = await myId(); await post('report', id ? { id, pid } : { pid }); msg = tx('Danke! Die Meldung ist angekommen – der Spieler ist für dich ausgeblendet.'); fresh = true; }
+    catch (e) { msg = tx('Die Bestenliste ist gerade nicht erreichbar.'); fresh = false; }
+    draw();
+  }
   const query = () => {
     const g = sel[sel.view];
     if (sel.view === 'high') return { game: g, kind: 'high', cat: HIGH[g].cat(highCombo(g)) };
@@ -217,27 +227,31 @@ const Board = (() => {
       : view === 'streak' ? tx('Tage in Folge mit gespielter Tages-Challenge.') : '';
 
     // Liste: Treppchen für die ersten drei, danach Zeilen
-    const top = data?.top || [];
-    const pod = (r, place) => r ? `<div class="pod p${place}${r.me ? ' me' : ''}">
+    const hide = blocked(), top = (data?.top || []).filter(r => r.me || !hide.includes(r.pid));
+    const nameOf = r => r.hidden ? `<i class="lb-hid">${tx('Name ausgeblendet')}</i>` : `<span data-no-tx>${esc(r.name)}</span>`;
+    const act = r => actFor && r.pid === actFor && !r.me ? `<div class="lb-act"><button data-lb-report>${tx('Name melden')}</button><button data-lb-block>${tx('Ausblenden')}</button><button data-lb-cancel>${tx('Abbrechen')}</button></div>` : '';
+    const tap = r => r.me || !r.pid ? '' : ` data-lb-pid="${esc(r.pid)}" role="button" tabindex="0" aria-label="${esc(r.hidden ? tx('Name ausgeblendet') : r.name)} – ${tx('Melden oder ausblenden')}"`;
+    const pod = (r, place) => r ? `<div class="pod p${place}${r.me ? ' me' : ''}"${tap(r)}>
         <div class="pod-emo">${esc(r.emoji)}<span class="pod-medal">${MEDAL[r.rank - 1] || r.rank}</span></div>
-        <div class="pod-name" data-no-tx>${esc(r.name)}</div><div class="pod-score">${esc(fmt(r.score))}</div>${whereOf(r) ? `<div class="pod-where">${esc(whereOf(r))}</div>` : ''}
+        <div class="pod-name">${nameOf(r)}</div><div class="pod-score">${esc(fmt(r.score))}</div>${whereOf(r) ? `<div class="pod-where">${esc(whereOf(r))}</div>` : ''}
         <div class="pod-step"><span>${r.rank}</span></div></div>` : `<div class="pod p${place} empty"><div class="pod-step"></div></div>`;
-    const row = r => `<div class="lb-row${r.me ? ' me' : ''}"><span class="lb-rank">${num(r.rank)}</span>
+    const row = r => `<div class="lb-row${r.me ? ' me' : ''}"${tap(r)}><span class="lb-rank">${num(r.rank)}</span>
       <span class="lb-emo">${esc(r.emoji)}</span>
-      <span class="lb-name"><span class="lb-n" data-no-tx>${esc(r.name)}</span>${week && r.days > 1 ? `<small>${tx('{n} Tage', { n: r.days })}</small>` : whereOf(r) ? `<small class="lb-where">${esc(whereOf(r))}</small>` : ''}</span>
-      <b class="lb-score">${esc(fmt(r.score))}</b></div>`;
+      <span class="lb-name"><span class="lb-n">${nameOf(r)}</span>${week && r.days > 1 ? `<small>${tx('{n} Tage', { n: r.days })}</small>` : whereOf(r) ? `<small class="lb-where">${esc(whereOf(r))}</small>` : ''}</span>
+      <b class="lb-score">${esc(fmt(r.score))}</b></div>${act(r)}`;
     const empty = view === 'high' ? tx('Noch keine Rekorde in dieser Wertung.') : view === 'streak' ? tx('Gerade hat niemand eine laufende Serie.')
       : week ? tx('Diese Woche hat noch niemand gespielt.') : tx('Heute hat noch niemand gespielt.');
     let body;
     if (!data) body = `<div class="lb-empty">${busy || !msg ? `<span class="lb-spin"></span>${tx('Lade …')}` : esc(msg)}</div>`;
     else if (!top.length) body = `<div class="lb-empty"><span class="lb-big">${VIEWS[view].icon}</span>${empty}<br><a class="lb-link" href="${esc(a.url)}">${tx('Jetzt {g} spielen', { g: esc(a.name) })} →</a></div>`;
-    else body = `<div class="lb-podium">${pod(top[1], 2)}${pod(top[0], 1)}${pod(top[2], 3)}</div>`
+    else body = `<div class="lb-podium">${pod(top[1], 2)}${pod(top[0], 1)}${pod(top[2], 3)}</div>${top.slice(0, 3).map(act).join('')}`
       + (top.length > 3 || data.me ? `<div class="lb-list">${top.slice(3).map(row).join('')}${data.me ? `<div class="lb-gap">⋯</div>${row(data.me)}` : ''}</div>` : '');
 
     // Unten fest: dein Platz – oder Mitmachen
     let bar = '';
     if (data && joined) {
       const mine = top.find(r => r.me) || data.me;
+      if (mine?.reported && !msg) msg = tx('Dein Name wurde mehrfach gemeldet und ist für andere ausgeblendet. Mit einem neuen Namen bist du wieder sichtbar.');
       const where = mine ? `<b>${tx('Platz {r}', { r: num(mine.rank) })}</b> <span>${tx('von {n}', { n: num(data.n) })}</span>`
         : view === 'daily' ? `<span>${week ? tx('Diese Woche noch kein Ergebnis') : tx('Heute noch kein Ergebnis')}</span>`
         : view === 'high' ? `<span>${tx('Noch kein Rekord in dieser Wertung')}</span>` : `<span>${tx('Gerade keine laufende Serie')}</span>`;
@@ -265,7 +279,7 @@ const Board = (() => {
       ${msg && data && !(fresh && needSave) ? `<div class="lb-msg${fresh ? ' ok' : ''}">${esc(msg)}</div>` : ''}
       ${needSave ? `<div class="lb-msg ok">${esc(fresh ? msg : tx('Dein Code ist noch nicht gesichert. Ohne ihn kommst du auf einem neuen Gerät nicht mehr an deine Daten.'))}<button class="lb-save" id="lbSave">${tx('Code sichern')} →</button></div>` : ''}
       <div class="lb-board">${body}</div>
-      ${data ? `<div class="lb-foot">${tx('{n} Spieler', { n: num(data.n) })}${joined ? ` · <button class="lb-leave" id="lbLeave"><span class="lbl">${tx('Austreten')}</span></button>` : ''}</div>` : ''}
+      ${data ? `<div class="lb-foot">${tx('{n} Spieler', { n: num(data.n) })}${hide.length ? ` · <button class="lb-leave" id="lbUnblock">${tx('{n} ausgeblendet – wieder zeigen', { n: hide.length })}</button>` : ''}${joined ? ` · <button class="lb-leave" id="lbLeave"><span class="lbl">${tx('Austreten')}</span></button>` : ''}</div>` : ''}
       ${bar}`;
 
     const pick = fn => () => { fn(); keep(); data = null; msg = ''; fresh = false; draw(); load(true); };
@@ -287,6 +301,14 @@ const Board = (() => {
     }
     if ($('#lbEmoji')) $('#lbEmoji').onclick = () => { const v = $('#lbName').value; Profile.pick(() => { renderProfile(); draw(); if ($('#lbName')) { $('#lbName').value = v; $('#lbName').dispatchEvent(new Event('input')); } }); };
     if ($('#lbLeave')) arm($('#lbLeave'), tx('Nochmal tippen zum Austreten'), leave);
+    box.querySelectorAll('[data-lb-pid]').forEach(el => {
+      const go = () => { actFor = actFor === el.dataset.lbPid ? null : el.dataset.lbPid; draw(); };
+      el.onclick = go; el.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(); } };
+    });
+    box.querySelectorAll('[data-lb-report]').forEach(b => b.onclick = () => report(actFor));
+    box.querySelectorAll('[data-lb-block]').forEach(b => b.onclick = () => { block(actFor); actFor = null; draw(); });
+    box.querySelectorAll('[data-lb-cancel]').forEach(b => b.onclick = () => { actFor = null; draw(); });
+    if ($('#lbUnblock')) $('#lbUnblock').onclick = () => { store.set('hub.lbBlock', []); draw(); };
     if ($('#lbSave')) $('#lbSave').onclick = () => { sheet.close(); fresh = false; msg = ''; $('#syncCta').click(); };
   }
 
