@@ -1,6 +1,6 @@
 # Encore – Konzept
 
-Stand: 29.11.2026 · Entwurf zum Durchlesen, noch nichts gebaut
+Stand: 29.11.2026 · Prototyp (Schritt 1) gebaut: `../Encore` – Abweichungen vom Entwurf unten unter „Stand Prototyp“
 
 ## In einem Satz
 
@@ -47,6 +47,13 @@ wir bauen kein bestehendes Kartenspiel nach.
 - **Leicht:** Jahr und Genre sind sichtbar – reines Kartenspiel (für Kinder, Einstieg, Spieleabend mit Gästen).
 - **Normal:** Jahr und Genre verdeckt, passend genügt „Jahrzehnt / Genre / Interpret“ (wie oben).
 - **Profi:** zusätzlich „gleiches Jahr ±2“ als eigene Regel mit Bonuspunkten; Strafen höher.
+
+### Stand Prototyp (durch Simulation festgelegt)
+- 60 Song-Karten + 20 Aktionskarten, je Interpret höchstens 2 – kürzere Runden.
+- Nach einer Aktionskarte gilt weiter der Song darunter (sonst passt zu oft nichts).
+- Kein Neumischen: Ist der Stapel leer, endet die Runde, wer die wenigsten Karten hat, gewinnt.
+- Gegner merken sich aufgedeckte Karten und riskieren Schätzungen nur, wenn nichts Sicheres passt (Fehlerquote auf „Normal“ ≈ 13 %).
+- Prüfen: `node scripts/simulate.js` im Ordner Encore (0 hängende Spiele).
 
 ## Spielarten
 
