@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Datenschutz · Jukebox</title>
+<meta name="robots" content="index,follow">
+<link rel="icon" href="favicon-32.png">
+<style>
+  :root { color-scheme: light dark; --bg:#f4f4f7; --fg:#18181d; --muted:#5f5f6b; --card:#fff; --line:rgba(0,0,0,.08); --accent:#b7791f }
+  @media (prefers-color-scheme: dark) { :root { --bg:#0b0b12; --fg:#f4f4f7; --muted:#a1a1ad; --card:#16161f; --line:rgba(255,255,255,.08); --accent:#fbbf24 } }
+  * { box-sizing: border-box }
+  body { margin:0; background:var(--bg); color:var(--fg); font:16px/1.55 -apple-system, system-ui, "Segoe UI", sans-serif; -webkit-text-size-adjust:100% }
+  main { max-width:720px; margin:0 auto; padding:max(24px, env(safe-area-inset-top)) 20px max(40px, env(safe-area-inset-bottom)) }
+  h1 { font-size:1.9rem; margin:.2em 0 .1em } h2 { font-size:1.15rem; margin:1.8em 0 .4em } h3 { font-size:1rem; margin:1.2em 0 .2em }
+  p, li { color:var(--fg) } .muted { color:var(--muted); font-size:.9rem }
+  section.lang { background:var(--card); border:1px solid var(--line); border-radius:20px; padding:4px 22px 18px; margin:18px 0 }
+  nav { display:flex; gap:10px; flex-wrap:wrap; margin:12px 0 }
+  nav a, .back { display:inline-flex; align-items:center; min-height:44px; padding:0 16px; border-radius:22px; background:var(--card); border:1px solid var(--line); color:var(--fg); text-decoration:none; font-weight:600 }
+  a { color:var(--accent) } ul { padding-left:1.2em }
+  .todo { background:rgba(251,191,36,.18); border-radius:8px; padding:2px 6px }
+</style>
+</head>
+<body>
+<main>
+  <a class="back" href="./">← Jukebox</a>
+  <h1>Datenschutz</h1>
+  <p class="muted">Stand: 29. November 2026 · gilt für jukeboxquiz.de, alle Spiele der Jukebox und die Jukebox-App für iPhone und iPad.</p>
+  <nav><a href="#de">Deutsch</a><a href="#en">English</a></nav>
+
+  <section class="lang" id="de" lang="de">
+    <h2>Kurz gesagt</h2>
+    <ul>
+      <li>Keine Anmeldung, keine Werbung, kein Tracking, keine Analyse-Werkzeuge, keine Cookies zur Wiedererkennung.</li>
+      <li>Spielstände, Einstellungen und Profil (Name und Emoji) bleiben auf deinem Gerät.</li>
+      <li>Nur wenn du es selbst einschaltest, gehen Daten an einen Server: beim Abgleich zwischen Geräten (verschlüsselt), bei der Bestenliste (öffentlich) und bei Musik-Bingo-Lobbys.</li>
+    </ul>
+
+    <h2>Verantwortlich</h2>
+    <p><span class="todo">[Name und Kontaktadresse (E-Mail) eintragen]</span></p>
+
+    <h2>Was auf deinem Gerät gespeichert wird</h2>
+    <p>Die Spiele speichern Rekorde, Statistik, Tagesergebnisse, Einstellungen und dein Profil im Speicher deines Browsers bzw. der App
+      (localStorage). Diese Daten verlassen dein Gerät nicht, solange du keine der unten genannten Funktionen nutzt. Du kannst sie in
+      jedem Spiel unter „Alles löschen“ entfernen.</p>
+
+    <h2>Abgleich zwischen Geräten („Dein Code“) – freiwillig</h2>
+    <p>Mit einem persönlichen Code kannst du auf mehreren Geräten weiterspielen. Deine Spielstände werden dafür <b>auf deinem Gerät mit
+      dem Code verschlüsselt</b> (AES-GCM) und so auf unserem Server (Cloudflare Workers mit D1-Datenbank, Cloudflare, Inc.) abgelegt.
+      Der Server sieht nur eine Prüfsumme des Codes und unlesbare Daten – niemand außer dir kann sie lesen. Unbenutzte Codes werden
+      nach 6 Monaten gelöscht, nie benutzte nach 14 Tagen; „Code löschen“ entfernt sofort alles.</p>
+    <p>Gegen Missbrauch zählen wir, wie viele Codes pro Internetanschluss und Tag neu erstellt werden. Dafür wird aus der IP-Adresse,
+      einem geheimen Schlüssel und dem Datum eine Prüfsumme gebildet; die IP-Adresse selbst wird nicht gespeichert, die Zähler werden täglich gelöscht.</p>
+    <p><b>Passkeys</b> (freiwillig): Ein Passkey kann deinen Code aufschließen. Gespeichert werden der öffentliche Schlüssel des Passkeys und dein
+      Code – verschlüsselt mit einem Geheimnis, das nur dein Passkey kennt.</p>
+
+    <h2>Bestenliste – freiwillig und öffentlich</h2>
+    <p>Wenn du bei der Bestenliste mitmachst, sind dein <b>Name, dein Emoji und deine Ergebnisse</b> (Tages-Challenges, Rekorde, Serien)
+      für alle sichtbar. Gespeichert wird dazu die Prüfsumme deines Codes, nicht der Code. Tagesergebnisse werden nach 60 Tagen gelöscht.
+      „Austreten“ oder „Code löschen“ entfernt Name und alle Werte sofort.</p>
+    <p>Namen werden automatisch auf grobe Beleidigungen und Links geprüft. Andere Spieler können einen Namen <b>melden</b> oder für sich
+      <b>ausblenden</b>. Nach mehreren Meldungen wird der Name für alle ausgeblendet, bis er geändert wird. Gespeichert wird dabei, wer gemeldet hat
+      (Prüfsumme des Codes oder des Internetanschlusses), und wann.</p>
+
+    <h2>Musik und Cover von anderen Diensten</h2>
+    <p>Hörproben, Songinfos und Cover werden direkt von deinem Gerät bei <b>Deezer</b> (Deezer S.A., Frankreich) und teilweise beim
+      <b>Cover Art Archive / MusicBrainz</b> (MetaBrainz Foundation) geladen. Diese Dienste erhalten dabei – wie bei jedem Abruf im Internet –
+      deine IP-Adresse und technische Angaben deines Browsers. Es gelten deren Datenschutzbestimmungen.</p>
+
+    <h2>Musik-Bingo</h2>
+    <ul>
+      <li><b>Lobbys:</b> Für Bingo-Runden mit mehreren Handys nutzen wir die Firebase Realtime Database (Google Ireland Ltd.) in der EU
+        (europe-west1) mit anonymer Anmeldung – ohne E-Mail oder Konto. Gespeichert werden der Spielername, die Bingo-Karte, markierte Felder
+        und der Spielstand der Lobby. Die Lobby wird gelöscht, wenn der Spielleiter sie schließt oder eine neue eröffnet.</li>
+      <li><b>Spotify</b> (nur für Spielleiter, freiwillig): Wer die Musik über Spotify abspielt, meldet sich direkt bei Spotify an
+        (Spotify AB, Schweden). Die Anmeldung bleibt auf dem Gerät des Spielleiters; wir erhalten keine Spotify-Daten.</li>
+      <li><b>Deezer</b> als Alternative: Playlists und Hörproben kommen direkt von Deezer (siehe oben), ohne Konto.</li>
+      <li>Die App fragt nach der <b>Kamera</b> nur, um den QR-Code einer Lobby zu scannen. Das Bild wird nicht gespeichert oder gesendet.</li>
+    </ul>
+
+    <h2>App für iPhone und iPad</h2>
+    <p>Die App zeigt dieselben Inhalte wie jukeboxquiz.de und nutzt denselben Speicher. Erinnerungen an die Tages-Challenge sind
+      <b>lokale Mitteilungen</b> – sie werden auf dem Gerät geplant, ohne Server. Das Widget liest nur den Stand auf deinem Gerät.
+      Fotos werden nur gesichert, wenn du „Als Bild sichern“ wählst (Zugriff nur zum Hinzufügen).</p>
+
+    <h2>Hosting</h2>
+    <p>Die Website liegt bei GitHub Pages (GitHub, Inc.). Beim Aufruf verarbeitet GitHub technisch notwendige Daten wie die IP-Adresse
+      (Server-Protokolle). Schriften und alle Dateien kommen von jukeboxquiz.de selbst – es werden keine externen Schriften geladen.</p>
+
+    <h2>Deine Rechte</h2>
+    <p>Du hast das Recht auf Auskunft, Berichtigung, Löschung, Einschränkung der Verarbeitung, Datenübertragbarkeit und Widerspruch
+      sowie das Recht, dich bei einer Datenschutz-Aufsichtsbehörde zu beschweren. Da wir deinen Code nicht kennen, kannst du deine Daten am
+      schnellsten selbst löschen: „Code löschen“ (Jukebox → Dein Code) bzw. „Austreten“ in der Bestenliste. Bei Fragen schreib uns an die
+      oben genannte Adresse.</p>
+  </section>
+
+  <section class="lang" id="en" lang="en">
+    <h2>In short</h2>
+    <ul>
+      <li>No sign-up, no ads, no tracking, no analytics, no tracking cookies.</li>
+      <li>Progress, settings and your profile (name and emoji) stay on your device.</li>
+      <li>Data only goes to a server if you turn it on yourself: syncing between devices (encrypted), the leaderboard (public) and Music Bingo lobbies.</li>
+    </ul>
+    <h2>Controller</h2>
+    <p><span class="todo">[Name and contact address (email)]</span></p>
+    <h2>Stored on your device</h2>
+    <p>Records, statistics, daily results, settings and your profile are kept in your browser’s or the app’s storage (localStorage) and
+      never leave your device unless you use one of the features below. “Delete everything” in each game removes them.</p>
+    <h2>Syncing between devices (“Your code”) – optional</h2>
+    <p>Your progress is <b>encrypted on your device with your code</b> (AES-GCM) and stored on our server (Cloudflare Workers / D1, Cloudflare, Inc.).
+      The server only sees a checksum of the code and unreadable data. Unused codes are deleted after 6 months, never-used ones after 14 days;
+      “Delete code” removes everything at once. To prevent abuse we count new codes per connection and day using a daily checksum of the IP address
+      (the IP address itself is not stored). Optional passkeys store the passkey’s public key and your code, encrypted with a secret only the passkey knows.</p>
+    <h2>Leaderboard – optional and public</h2>
+    <p>If you join, your <b>name, emoji and results</b> are visible to everyone. We store a checksum of your code, not the code. Daily results are deleted
+      after 60 days; “Leave” or “Delete code” removes everything immediately. Names are checked automatically for slurs and links. Players can
+      <b>report</b> or <b>hide</b> a name; after several reports a name is hidden for everyone until it is changed. We store who reported (checksum of the code or connection) and when.</p>
+    <h2>Music and covers from other services</h2>
+    <p>Previews, song info and covers are loaded directly from <b>Deezer</b> (Deezer S.A.) and partly from the <b>Cover Art Archive / MusicBrainz</b>
+      (MetaBrainz Foundation). Like any web request, these services receive your IP address and technical browser data; their privacy policies apply.</p>
+    <h2>Music Bingo</h2>
+    <p>Lobbies use the Firebase Realtime Database (Google Ireland Ltd.) in the EU with anonymous sign-in. We store player names, cards, marked squares
+      and the lobby state; a lobby is deleted when the host closes it or opens a new one. Hosts who play music via <b>Spotify</b> sign in directly
+      with Spotify on their own device; we receive no Spotify data. The app uses the <b>camera</b> only to scan a lobby’s QR code; the image is neither stored nor sent.</p>
+    <h2>iPhone and iPad app</h2>
+    <p>The app shows the same content as jukeboxquiz.de and uses the same storage. Daily reminders are <b>local notifications</b> scheduled on the device.
+      The widget only reads data on your device. Photos are only saved when you choose “Save as image” (add-only access).</p>
+    <h2>Hosting</h2>
+    <p>The website is hosted on GitHub Pages (GitHub, Inc.), which processes technically necessary data such as IP addresses in server logs.
+      All fonts and files are served from jukeboxquiz.de itself.</p>
+    <h2>Your rights</h2>
+    <p>You have the right of access, rectification, erasure, restriction, data portability and objection, and the right to lodge a complaint with
+      a supervisory authority. The quickest way to delete your data is “Delete code” (Jukebox → Your code) or “Leave” in the leaderboard.
+      For questions, contact the address above.</p>
+  </section>
+</main>
+</body>
+</html>
