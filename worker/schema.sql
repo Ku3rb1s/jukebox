@@ -60,8 +60,10 @@ CREATE TABLE IF NOT EXISTS lb_report (
   target TEXT NOT NULL,
   reporter TEXT NOT NULL,
   at INTEGER NOT NULL,
+  reason TEXT NOT NULL DEFAULT 'other',   -- insult | inappropriate | spam | other
   PRIMARY KEY (target, reporter)
 );
+-- Bestehende Datenbank: Spalte einmalig nachrüsten (siehe worker/migrations/2026-11-29-report-reason.sql)
 
 -- Passkeys (freiwillig): schließen den Code auf. wrapped = der Code, im Browser mit dem PRF-Geheimnis des Passkeys verschlüsselt –
 -- ohne den Passkey wertlos. public_key = öffentlicher Schlüssel des Passkeys (SPKI, Base64) zum Prüfen der Anmeldung.

@@ -130,6 +130,9 @@ header{max-width:860px}
 .lb-act button{min-height:44px;padding:0 14px;border-radius:12px;border:0;font:inherit;font-weight:700;font-size:.88rem;background:rgba(255,255,255,.08);color:inherit;cursor:pointer}
 .lb-act button[data-lb-report]{color:var(--danger)}
 .lb-hid{color:var(--muted);font-weight:500}
+.lb-off{opacity:.45}
+.lb-why{flex-basis:100%;margin:2px 0 0;text-align:center;color:var(--muted);font-size:.85rem}
+.lb-act button[data-lb-reason]{color:var(--danger)}
 [data-lb-pid]{cursor:pointer}
 .lb-foot{margin:14px 16px 0;color:var(--muted);font-size:.8rem;text-align:center}
 .lb-leave{background:none;border:0;padding:0;font:inherit;color:var(--muted);text-decoration:underline;cursor:pointer}

@@ -99,12 +99,16 @@ const Board = (() => {
 
   let data = null, busy = false, joining = false, msg = '', fresh = false, loadedAt = 0, loadedFor = '', nameTimer = 0, sentAt = 0;
   // Melden / Ausblenden: Einträge antippen → Aktionen. Ausgeblendete Spieler (pid) nur auf diesem Gerät gemerkt (hub.lbBlock).
-  let actFor = null;
+  // actStep: null = Aktionen (melden/ausblenden), 'why' = Grund wählen. showHidden: ausgeblendete Spieler (abgeblendet) zeigen.
+  // undoPid: zuletzt ausgeblendet – „Rückgängig“ in der Meldung
+  let actFor = null, actStep = null, showHidden = false, undoPid = null;
+  const REASONS = { insult: 'Beleidigend', inappropriate: 'Unpassend', spam: 'Werbung oder Spam', other: 'Anderer Grund' };
   const blocked = () => store.get('hub.lbBlock') || [];
   const block = pid => { const b = blocked(); if (!b.includes(pid)) store.set('hub.lbBlock', [...b, pid].slice(-200)); };
-  async function report(pid) {
-    block(pid); actFor = null;
-    try { const id = await myId(); await post('report', id ? { id, pid } : { pid }); msg = tx('Danke! Die Meldung ist angekommen – der Spieler ist für dich ausgeblendet.'); fresh = true; }
+  const unblock = pid => store.set('hub.lbBlock', blocked().filter(x => x !== pid));
+  async function report(pid, reason) {
+    block(pid); actFor = null; actStep = null; undoPid = pid;
+    try { const id = await myId(); await post('report', id ? { id, pid, reason } : { pid, reason }); msg = tx('Danke! Die Meldung ist angekommen – der Spieler ist für dich ausgeblendet.'); fresh = true; }
     catch (e) { msg = tx('Die Bestenliste ist gerade nicht erreichbar.'); fresh = false; }
     draw();
   }
@@ -155,7 +159,7 @@ const Board = (() => {
         m = data.joined ? { ...m, on: true } : blank(id); remember(m);
         if (data.joined) { await sendAll(); data = await post('list', { id, ...query() }); }
       }
-      loadedAt = Date.now(); loadedFor = key; if (!fresh) msg = '';
+      loadedAt = Date.now(); loadedFor = key; if (!fresh) { msg = ''; undoPid = null; }
     } catch { if (loadedFor !== key) data = null; msg = tx('Die Bestenliste ist gerade nicht erreichbar.'); }
     busy = false;
     draw();
@@ -227,15 +231,18 @@ const Board = (() => {
       : view === 'streak' ? tx('Tage in Folge mit gespielter Tages-Challenge.') : '';
 
     // Liste: Treppchen für die ersten drei, danach Zeilen
-    const hide = blocked(), top = (data?.top || []).filter(r => r.me || !hide.includes(r.pid));
+    const hide = blocked(), isHid = r => !r.me && hide.includes(r.pid), top = (data?.top || []).filter(r => showHidden || !isHid(r));
     const nameOf = r => r.hidden ? `<i class="lb-hid">${tx('Name ausgeblendet')}</i>` : `<span data-no-tx>${esc(r.name)}</span>`;
-    const act = r => actFor && r.pid === actFor && !r.me ? `<div class="lb-act"><button data-lb-report>${tx('Name melden')}</button><button data-lb-block>${tx('Ausblenden')}</button><button data-lb-cancel>${tx('Abbrechen')}</button></div>` : '';
+    const act = r => !(actFor && r.pid === actFor && !r.me) ? ''
+      : isHid(r) ? `<div class="lb-act"><button data-lb-unhide>${tx('Wieder zeigen')}</button><button data-lb-cancel>${tx('Abbrechen')}</button></div>`
+      : actStep === 'why' ? `<div class="lb-act"><p class="lb-why">${tx('Warum meldest du den Namen?')}</p>${Object.entries(REASONS).map(([k, v]) => `<button data-lb-reason="${k}">${tx(v)}</button>`).join('')}<button data-lb-cancel>${tx('Abbrechen')}</button></div>`
+      : `<div class="lb-act"><button data-lb-report>${tx('Name melden')}</button><button data-lb-block>${tx('Ausblenden')}</button><button data-lb-cancel>${tx('Abbrechen')}</button></div>`;
     const tap = r => r.me || !r.pid ? '' : ` data-lb-pid="${esc(r.pid)}" role="button" tabindex="0" aria-label="${esc(r.hidden ? tx('Name ausgeblendet') : r.name)} – ${tx('Melden oder ausblenden')}"`;
-    const pod = (r, place) => r ? `<div class="pod p${place}${r.me ? ' me' : ''}"${tap(r)}>
+    const pod = (r, place) => r ? `<div class="pod p${place}${r.me ? ' me' : ''}${isHid(r) ? ' lb-off' : ''}"${tap(r)}>
         <div class="pod-emo">${esc(r.emoji)}<span class="pod-medal">${MEDAL[r.rank - 1] || r.rank}</span></div>
         <div class="pod-name">${nameOf(r)}</div><div class="pod-score">${esc(fmt(r.score))}</div>${whereOf(r) ? `<div class="pod-where">${esc(whereOf(r))}</div>` : ''}
         <div class="pod-step"><span>${r.rank}</span></div></div>` : `<div class="pod p${place} empty"><div class="pod-step"></div></div>`;
-    const row = r => `<div class="lb-row${r.me ? ' me' : ''}"${tap(r)}><span class="lb-rank">${num(r.rank)}</span>
+    const row = r => `<div class="lb-row${r.me ? ' me' : ''}${isHid(r) ? ' lb-off' : ''}"${tap(r)}><span class="lb-rank">${num(r.rank)}</span>
       <span class="lb-emo">${esc(r.emoji)}</span>
       <span class="lb-name"><span class="lb-n">${nameOf(r)}</span>${week && r.days > 1 ? `<small>${tx('{n} Tage', { n: r.days })}</small>` : whereOf(r) ? `<small class="lb-where">${esc(whereOf(r))}</small>` : ''}</span>
       <b class="lb-score">${esc(fmt(r.score))}</b></div>${act(r)}`;
@@ -276,13 +283,13 @@ const Board = (() => {
         ${opts}
         ${hint ? `<p class="lb-hint">${hint}</p>` : ''}
       </div>
-      ${msg && data && !(fresh && needSave) ? `<div class="lb-msg${fresh ? ' ok' : ''}">${esc(msg)}</div>` : ''}
+      ${msg && data && !(fresh && needSave) ? `<div class="lb-msg${fresh ? ' ok' : ''}">${esc(msg)}${undoPid ? `<button class="lb-save" id="lbUndo">${tx('Rückgängig')}</button>` : ''}</div>` : ''}
       ${needSave ? `<div class="lb-msg ok">${esc(fresh ? msg : tx('Dein Code ist noch nicht gesichert. Ohne ihn kommst du auf einem neuen Gerät nicht mehr an deine Daten.'))}<button class="lb-save" id="lbSave">${tx('Code sichern')} →</button></div>` : ''}
       <div class="lb-board">${body}</div>
-      ${data ? `<div class="lb-foot">${tx('{n} Spieler', { n: num(data.n) })}${hide.length ? ` · <button class="lb-leave" id="lbUnblock">${tx('{n} ausgeblendet – wieder zeigen', { n: hide.length })}</button>` : ''}${joined ? ` · <button class="lb-leave" id="lbLeave"><span class="lbl">${tx('Austreten')}</span></button>` : ''}</div>` : ''}
+      ${data ? `<div class="lb-foot">${tx('{n} Spieler', { n: num(data.n) })}${hide.length ? ` · <button class="lb-leave" id="lbUnblock">${showHidden ? tx('Ausgeblendete verbergen') : tx('{n} ausgeblendet – anzeigen', { n: hide.length })}</button>` : ''}${joined ? ` · <button class="lb-leave" id="lbLeave"><span class="lbl">${tx('Austreten')}</span></button>` : ''}</div>` : ''}
       ${bar}`;
 
-    const pick = fn => () => { fn(); keep(); data = null; msg = ''; fresh = false; draw(); load(true); };
+    const pick = fn => () => { fn(); keep(); data = null; msg = ''; fresh = false; undoPid = null; draw(); load(true); };
     box.querySelectorAll('[data-lb-view]').forEach(b => b.onclick = pick(() => { sel.view = b.dataset.lbView; }));
     box.querySelectorAll('[data-lb-game]').forEach(b => b.onclick = pick(() => { sel[view] = b.dataset.lbGame; }));
     box.querySelectorAll('[data-lb-range]').forEach(b => b.onclick = pick(() => { sel.range = b.dataset.lbRange; }));
@@ -302,13 +309,16 @@ const Board = (() => {
     if ($('#lbEmoji')) $('#lbEmoji').onclick = () => { const v = $('#lbName').value; Profile.pick(() => { renderProfile(); draw(); if ($('#lbName')) { $('#lbName').value = v; $('#lbName').dispatchEvent(new Event('input')); } }); };
     if ($('#lbLeave')) arm($('#lbLeave'), tx('Nochmal tippen zum Austreten'), leave);
     box.querySelectorAll('[data-lb-pid]').forEach(el => {
-      const go = () => { actFor = actFor === el.dataset.lbPid ? null : el.dataset.lbPid; draw(); };
+      const go = () => { actFor = actFor === el.dataset.lbPid ? null : el.dataset.lbPid; actStep = null; draw(); };
       el.onclick = go; el.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(); } };
     });
-    box.querySelectorAll('[data-lb-report]').forEach(b => b.onclick = () => report(actFor));
-    box.querySelectorAll('[data-lb-block]').forEach(b => b.onclick = () => { block(actFor); actFor = null; draw(); });
-    box.querySelectorAll('[data-lb-cancel]').forEach(b => b.onclick = () => { actFor = null; draw(); });
-    if ($('#lbUnblock')) $('#lbUnblock').onclick = () => { store.set('hub.lbBlock', []); draw(); };
+    box.querySelectorAll('[data-lb-report]').forEach(b => b.onclick = () => { actStep = 'why'; draw(); });
+    box.querySelectorAll('[data-lb-reason]').forEach(b => b.onclick = () => report(actFor, b.dataset.lbReason));
+    box.querySelectorAll('[data-lb-block]').forEach(b => b.onclick = () => { block(actFor); undoPid = actFor; actFor = null; msg = tx('Ausgeblendet – nur auf diesem Gerät.'); fresh = true; draw(); });
+    box.querySelectorAll('[data-lb-unhide]').forEach(b => b.onclick = () => { unblock(actFor); actFor = null; draw(); });
+    box.querySelectorAll('[data-lb-cancel]').forEach(b => b.onclick = () => { actFor = null; actStep = null; draw(); });
+    if ($('#lbUnblock')) $('#lbUnblock').onclick = () => { showHidden = !showHidden; actFor = null; draw(); };
+    if ($('#lbUndo')) $('#lbUndo').onclick = () => { unblock(undoPid); undoPid = null; msg = ''; fresh = false; draw(); };
     if ($('#lbSave')) $('#lbSave').onclick = () => { sheet.close(); fresh = false; msg = ''; $('#syncCta').click(); };
   }
 

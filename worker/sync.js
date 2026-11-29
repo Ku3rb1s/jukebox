@@ -16,7 +16,7 @@
 //   POST /lb/score  ← { id, scores: [{ game, day, score }] }   Tagesergebnisse; pro Spiel und Tag zählt das erste
 //   POST /lb/high   ← { id, scores: [{ game, cat, score }] }      Highscores (Allzeit); nur höhere Werte werden übernommen
 //   POST /lb/streak ← { id, scores: [{ game, score }] }            aktuelle Serie der Tages-Challenge
-//   POST /lb/report ← { id?, pid }         Namen melden (pid aus der Liste); ab LB_REPORTS Meldungen seit der letzten Namensänderung
+//   POST /lb/report ← { id?, pid, reason? }   reason: insult | inappropriate | spam | other         Namen melden (pid aus der Liste); ab LB_REPORTS Meldungen seit der letzten Namensänderung
 //                                         wird der Name ausgeblendet (für alle außer dem Spieler selbst) – neuer Name = neue Chance
 //   POST /lb/list   ← { id?, game, kind?, cat?, range? }  kind 'high' (cat) oder 'streak', sonst Tages-Challenge: range 'day' (heute) oder 'week' (seit Montag) → { joined, n, top, me }
 //
@@ -138,7 +138,8 @@ async function leaderboard(action, body, env, json, request) {
     if (target === id) return json({ error: 'self' }, 400);
     // Melder: sein Code (wenn bei der Bestenliste) – sonst der Anschluss (Prüfsumme, täglich neu). Jeder zählt pro Name einmal.
     const reporter = await player() ? 'c:' + id : 'i:' + await ipKey(request, env);
-    await env.DB.prepare('INSERT INTO lb_report (target, reporter, at) VALUES (?, ?, ?) ON CONFLICT(target, reporter) DO NOTHING').bind(target, reporter, Date.now()).run();
+    const reason = ['insult', 'inappropriate', 'spam', 'other'].includes(body.reason) ? body.reason : 'other';
+    await env.DB.prepare('INSERT INTO lb_report (target, reporter, at, reason) VALUES (?, ?, ?, ?) ON CONFLICT(target, reporter) DO NOTHING').bind(target, reporter, Date.now(), reason).run();
     return json({ ok: true });
   }
   if (action === 'leave') {
