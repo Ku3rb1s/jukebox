@@ -8,6 +8,8 @@
 //   PUT    /sync/<id>          ← { rev, data }  rev = Version, auf der die Änderung beruht; passt sie nicht → 409 mit dem aktuellen Stand
 //                                               rev 0 = neuen Code anlegen (höchstens NEW_PER_DAY pro Anschluss und Tag, sonst 429)
 //   DELETE /sync/<id>          → Eintrag löschen (auch die Einträge in der Bestenliste)
+//   POST   /sync/<id>/move     ← { to, data }  „Code wechseln“: Stand unter der neuen Prüfsumme anlegen, alte löschen, Bestenliste mitnehmen.
+//                                               Passkeys des alten Codes werden gelöscht (sie schließen nur den alten Code auf). Zählt nicht als neuer Code.
 //
 // Bestenliste der Tages-Challenges (freiwillig, nur mit Code). Öffentlich: Name, Emoji und Punkte sieht jeder.
 // Alles per POST mit JSON, damit die id nicht in Adresszeilen landet. id = Prüfsumme des Codes wie oben (wird nie herausgegeben).
@@ -479,6 +481,32 @@ export default {
       if (text.length > 12000) return json({ error: 'too large' }, 413);
       let body; try { body = JSON.parse(text); } catch { return json({ error: 'bad json' }, 400); }
       return passkey(pk[1], body && typeof body === 'object' ? body : {}, env, json, origin, request);
+    }
+    const mv = path.match(/^\/sync\/([0-9a-f]{32})\/move$/);
+    if (mv) {
+      if (request.method !== 'POST') return json({ error: 'method' }, 405);
+      const text = await request.text();
+      if (text.length > MAX + 200) return json({ error: 'too large' }, 413);
+      let to, data;
+      try { ({ to, data } = JSON.parse(text)); } catch { return json({ error: 'bad json' }, 400); }
+      const from = mv[1];
+      if (typeof to !== 'string' || !/^[0-9a-f]{32}$/.test(to) || to === from || typeof data !== 'string' || !data || data.length > MAX || !/^[A-Za-z0-9+/=]+$/.test(data))
+        return json({ error: 'bad data' }, 400);
+      if (!await env.DB.prepare('SELECT 1 FROM sync WHERE id = ?').bind(from).first()) return json({ error: 'unknown' }, 404);
+      if (await env.DB.prepare('SELECT 1 FROM sync WHERE id = ?').bind(to).first()) return json({ error: 'exists' }, 409);
+      // alles in einem Schritt: neuer Stand, alter weg, Bestenliste und Meldungen umschreiben, alte Passkeys löschen
+      await env.DB.batch([
+        env.DB.prepare('INSERT INTO sync (id, rev, data, updated) VALUES (?, 1, ?, ?)').bind(to, data, Date.now()),
+        env.DB.prepare('DELETE FROM sync WHERE id = ?').bind(from),
+        env.DB.prepare('UPDATE lb_score SET id = ? WHERE id = ?').bind(to, from),
+        env.DB.prepare('UPDATE lb_high SET id = ? WHERE id = ?').bind(to, from),
+        env.DB.prepare('UPDATE lb_streak SET id = ? WHERE id = ?').bind(to, from),
+        env.DB.prepare('UPDATE lb_player SET id = ?, pid = ? WHERE id = ?').bind(to, await pidOf(to), from),
+        env.DB.prepare('UPDATE lb_report SET target = ? WHERE target = ?').bind(to, from),
+        env.DB.prepare("UPDATE lb_report SET reporter = 'c:' || ? WHERE reporter = 'c:' || ?").bind(to, from),
+        env.DB.prepare('DELETE FROM passkey WHERE id = ?').bind(from),
+      ]);
+      return json({ rev: 1 });
     }
     const m = path.match(/^\/sync\/([0-9a-f]{32})$/);
     if (!m) return json({ error: 'not found' }, 404);

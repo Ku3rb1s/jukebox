@@ -16,7 +16,7 @@ Alle liegen unter `C:\Users\nik-r\Documents\Claude\`, jedes ist ein eigenes GitH
 | Hit or Miss | `Hit-or-Miss` | ku3rb1s.github.io/hit-or-miss/ | 8894 | `hom.` |
 | On Tour | `On-Tour` | ku3rb1s.github.io/on-tour/ | 8895 | `ot.` |
 | Piano Rain | `Piano-Rain` | ku3rb1s.github.io/piano-rain/ | 8896 | `pr.` |
-| Musik-Bingo | `Musik-Bingo-Lobby/mb` | ku3rb1s.github.io/musik-bingo-lobby/ | 8888 | `mb_` |
+| Bingo | `Musik-Bingo-Lobby/mb` | ku3rb1s.github.io/musik-bingo-lobby/ | 8888 | `mb_` |
 
 Lokal starten: im Spiel-Ordner `node server.js`. Die Liste mit Repo-Namen steht auch in `Spiele-Hub/shared/games.json`.
 
@@ -33,7 +33,7 @@ Diese Dateien sind in allen Spielen gleich. Das Original liegt in **`Spiele-Hub/
 - `scripts/check-lang.js` – Übersetzungsprüfung. Spielspezifisches (Eigennamen, Tabellen mit Texten, Ausnahmen)
   steht in `scripts/lang.config.js` des Spiels – die gehört dem Spiel und wird nicht verteilt.
 
-Musik-Bingo hat ein eigenes Design und eigene Sprachdateien (auch ein eigenes Prüfskript) und bekommt nur `js/pwa.js` und `sw.js`.
+Bingo (früher „Musik-Bingo“) hat ein eigenes Design und eigene Sprachdateien (auch ein eigenes Prüfskript) und bekommt nur `js/pwa.js` und `sw.js`.
 
 **Übersetzungen aller Spiele prüfen:** `node scripts/share.js --lang` (im Ordner `Spiele-Hub`, mit `-v` für Details).
 Erfolge im Format `['id', 'Symbol', 'Name', 'Beschreibung']` und Farbthemen findet das Prüfskript von selbst.
@@ -77,6 +77,10 @@ eigene Kürzel und ruft `Sync.leave()` auf.
   (WebAuthn-PRF, Code im Browser verschlüsselt; Server `/pk/` speichert nur den Block). Der Code bleibt Schlüssel und Rückfall.
   In der App nativ (iOS 18+, `Jukebox-App/…/Jukebox/JBPasskey.swift`, gleicher Server und gleiche Verschlüsselung wie `js/passkey.js` –
   Änderungen an einem auch im anderen nachziehen). Plan und Browser-Unterstützung: `docs/passkey-plan.md`.
+- **Geräteliste:** `Sync.devices()` / `Sync.removeDevice(id)` – Name (Gerätetyp · Browser/App) und letzter Tag je Gerät liegen
+  verschlüsselt im Code-Block (`doc.n`), abgemeldete in `doc.x`; ein abgemeldetes Gerät trennt sich beim nächsten Abgleich selbst.
+- **Code wechseln:** `Sync.changeCode()` → Worker `POST /sync/<id>/move` (Stand unter neuer Prüfsumme, Bestenliste wandert mit,
+  alte Passkeys gelöscht). Andere Geräte sehen „Code gilt nicht mehr“. In der App zeigt/kopiert „Dein Code“ den Code nur nach Face ID.
 
 ## Bestenliste (`js/leaderboard.js` in der Jukebox + Worker, Bereich `/lb/`)
 
@@ -101,7 +105,7 @@ Regeln:
 ## iOS-App (`Jukebox-App`, Capacitor + native Spiele)
 
 - Die App lädt jukeboxquiz.de (Jukebox als Startseite). Spiele mit nativer Version öffnet sie selbst (SwiftUI) –
-  zurzeit **Older or Newer**, **Needle Drop**, **Musik-Bingo**, **Gold Record**, **Hit or Miss** und **On Tour** (ohne Adventskalender). Details: `Jukebox-App/CLAUDE.md`.
+  zurzeit **Older or Newer**, **Needle Drop**, **Bingo**, **Gold Record**, **Hit or Miss** und **On Tour** (ohne Adventskalender). Details: `Jukebox-App/CLAUDE.md`.
 - **Needle Drop:** Regeln (Leitern, Punkte, Tipps, Kategorien in `CATS`, Erfolge), Speicher-Aufbau (`mq.*`) oder Format der
   Tagesdatei geändert? Dann auch `Jukebox-App/ios/App/App/NeedleDrop/` anpassen (oder der Jukebox-Sitzung Bescheid geben).
 - Native Spiele nutzen **dieselben Daten** (data/*.json online) und **dieselben Speicher-Schlüssel** wie das Web-Spiel.

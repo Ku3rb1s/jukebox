@@ -195,7 +195,7 @@ function syncAgo(t) {
 }
 function syncLine(s) {
   if (s.err === 'offline') return '⚠️ ' + tx('Offline – wird nachgeholt');
-  if (s.err === 'gone') return '⚠️ ' + tx('Dieser Code wurde gelöscht');
+  if (s.err === 'gone') return '⚠️ ' + tx('Dieser Code gilt nicht mehr – gelöscht oder gewechselt');
   if (s.err) return '⚠️ ' + tx('Abgleich gerade nicht möglich');
   return '✓ ' + syncAgo(s.last);
 }
@@ -326,6 +326,7 @@ function renderSync() {
         ${done.map(k => `<div class="cell"><span class="cell-ic" style="background:rgba(255,255,255,.12)">${ICON('key')}</span>
           <span class="grow">${tx('Passkey')} · ${esc(k.label)}<span class="sub">${esc(new Date(k.created).toLocaleDateString(LANG))}</span></span>
           <button class="sync-go pk-del" data-cred="${esc(k.cred)}"><span class="lbl">${tx('Entfernen')}</span></button></div>`).join('')}
+        ${row('syncChange', 'refresh', '#f59e0b', tx('Code wechseln'), tx('Neuer Code, der alte gilt nicht mehr – andere Geräte werden getrennt'), false)}
         ${row('syncLeave', 'unlink', '#6b7280', tx('Dieses Gerät trennen'), tx('Deine Daten bleiben hier und beim Code'), false)}
         ${row('syncWipe', 'trash', '#ef4444', tx('Code löschen'), tx('Löscht die gespeicherten Daten beim Server – auf den Geräten bleibt alles'), false, ' danger')}
       </div>
@@ -376,6 +377,13 @@ function renderSync() {
   }));
   $('#syncNowBtn').onclick = async () => { $('#syncState').textContent = tx('Gleiche ab …'); await Sync.syncNow(); renderSync(); };
   arm($('#syncLeave'), tx('Nochmal tippen zum Trennen'), () => { Sync.leave(); renderSync(); });
+  arm($('#syncChange'), tx('Nochmal tippen zum Wechseln'), async () => {
+    try {
+      await Sync.changeCode(); codeShown = true; pkFor = null;
+      syncMsg = tx('Neuer Code! Der alte gilt nicht mehr. Sichere den neuen jetzt – auch Passkeys bitte neu einrichten.');
+    } catch { syncMsg = tx('Keine Verbindung – versuch es gleich nochmal.'); }
+    renderSync();
+  });
   arm($('#syncWipe'), tx('Nochmal tippen zum Löschen'), async () => {
     try { await Sync.wipe(); syncMsg = tx('Code gelöscht. Die Daten auf diesem Gerät bleiben.'); } catch { syncMsg = tx('Keine Verbindung – versuch es gleich nochmal.'); }
     renderSync();

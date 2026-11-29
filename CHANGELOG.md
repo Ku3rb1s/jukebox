@@ -1,7 +1,7 @@
 # Neuerungen
 
 ## 29.11.2026
-- „Dein Code“: Liste der Geräte mit deinem Code – fremde Geräte abmelden; mit Passkey zuerst anmelden; in der App Code nur nach Face ID anzeigen
+- „Dein Code“: Liste der Geräte mit deinem Code – fremde Geräte abmelden; „Code wechseln“ (der alte gilt nicht mehr); mit Passkey zuerst anmelden; in der App Code nur nach Face ID anzeigen
 - Einstellungen: „Über die App“ mit Neuerungen, Feedback und Version
 - Bestenliste: aus jedem Spiel erreichbar, „Spielen“ öffnet das gewählte Spiel direkt
 - Reihenfolge der Spiele selbst festlegen – gilt auf allen deinen Geräten mit deinem Code

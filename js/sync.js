@@ -330,6 +330,25 @@ const Sync = (() => {
     save(); emit();
     return syncNow();
   }
+  /** „Code wechseln“: Daten unter einem neuen Code weiterführen, der alte gilt danach nicht mehr – auch nicht auf anderen Geräten
+      (die trennen sich, wer weiterspielen will, gibt den neuen Code ein). Bestenliste wandert mit, Passkeys des alten Codes
+      werden gelöscht (neu sichern!). → neuer Code; Fehler: 'offline' */
+  async function changeCode() {
+    if (!st) throw new Error('offline');
+    if (!(await syncNow())) throw new Error('offline');                 // erst alles hochladen, was dieses Gerät noch hat
+    const old = await keys(st.code), got = await api('GET', old.id).catch(() => ({ status: 0 }));
+    if (got.status !== 200) throw new Error('offline');
+    const doc = await open(got.data, old.key);
+    doc.n = { [st.dev]: doc.n?.[st.dev] || { name: deviceName(), seen: today(), since: today() } };   // nur dieses Gerät bleibt verbunden
+    doc.x = {};
+    const code = newCode(), nk = await keys(code);
+    const r = await fetch(API + old.id + '/move', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ to: nk.id, data: await seal(doc, nk.key) }), cache: 'no-store' }).catch(() => null);
+    if (!r || r.status !== 200) throw new Error('offline');
+    st.code = code; st.rev = 1; st.devs = doc.n; delete st.rm; st.err = ''; save(); emit();
+    dispatchEvent(new CustomEvent('jukebox-sync', { detail: { changed: [] } }));
+    return code;
+  }
   /** Wurde dieses Gerät von einem anderen abgemeldet? (einmal anzeigen, dann vergessen) */
   function wasRemoved() { const t = ls.get('jb.syncRemoved', null); if (t) ls.del('jb.syncRemoved'); return !!t; }
   /** Dieses Gerät trennen (Daten bleiben hier und beim Code) */
@@ -438,5 +457,5 @@ const Sync = (() => {
   });
   addEventListener('storage', e => { if (e.key === 'jb.sync') { st = ls.get('jb.sync', null); emit(); } }); // anderer Tab
 
-  return { status, create, join, leave, wipe, reset, view, onStatus, syncNow, normCode, boardSend, devices, removeDevice, wasRemoved };
+  return { status, create, join, leave, wipe, reset, view, onStatus, syncNow, normCode, boardSend, devices, removeDevice, wasRemoved, changeCode };
 })();
