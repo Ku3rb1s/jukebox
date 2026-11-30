@@ -1,5 +1,7 @@
 # Encore – Konzept
 
+> Das Spiel heißt jetzt **Back to Back** (jukeboxquiz.de/back-to-back/, Repo Ku3rb1s/back-to-back). Ordner, Code und Server-Pfade heißen weiter „Encore“/„enc“. Der Ruf bei der letzten Karte bleibt „Zugabe!“.
+
 Stand: 29.11.2026 · Prototyp (Schritt 1) gebaut: `../Encore` – Abweichungen vom Entwurf unten unter „Stand Prototyp“
 
 ## In einem Satz

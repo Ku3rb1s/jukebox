@@ -93,10 +93,10 @@
       "tags": ["solo", "nologin"]
     },
     {
-      "id": "encore",
+      "id": "back-to-back",
       "name": "Back to Back",
-      "url": "https://jukeboxquiz.de/encore/",
-      "icon": "https://jukeboxquiz.de/encore/icon-192.png?v=2",
+      "url": "https://jukeboxquiz.de/back-to-back/",
+      "icon": "https://jukeboxquiz.de/back-to-back/icon-192.png?v=3",
       "color": "#22d3c5",
       "desc": {
         "de": "Das Kartenspiel mit Songs: Leg einen Song ab, der zum letzten passt – Jahrzehnt, Genre oder Interpret. Allein oder mit Freunden.",
