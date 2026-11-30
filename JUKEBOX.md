@@ -16,6 +16,7 @@ Alle liegen unter `C:\Users\nik-r\Documents\Claude\`, jedes ist ein eigenes GitH
 | Hit or Miss | `Hit-or-Miss` | ku3rb1s.github.io/hit-or-miss/ | 8894 | `hom.` |
 | On Tour | `On-Tour` | ku3rb1s.github.io/on-tour/ | 8895 | `ot.` |
 | Piano Rain | `Piano-Rain` | ku3rb1s.github.io/piano-rain/ | 8896 | `pr.` |
+| Back to Back | `Encore` | jukeboxquiz.de/back-to-back/ | 8897 | `enc.` |
 | Bingo | `Musik-Bingo-Lobby/mb` | ku3rb1s.github.io/musik-bingo-lobby/ | 8888 | `mb_` |
 
 Lokal starten: im Spiel-Ordner `node server.js`. Die Liste mit Repo-Namen steht auch in `Spiele-Hub/shared/games.json`.
@@ -105,7 +106,7 @@ Regeln:
 ## iOS-App (`Jukebox-App`, Capacitor + native Spiele)
 
 - Die App lädt jukeboxquiz.de (Jukebox als Startseite). Spiele mit nativer Version öffnet sie selbst (SwiftUI) –
-  zurzeit **Older or Newer**, **Needle Drop**, **Bingo**, **Gold Record**, **Hit or Miss** und **On Tour** (ohne Adventskalender). Details: `Jukebox-App/CLAUDE.md`.
+  zurzeit **Older or Newer**, **Needle Drop**, **Bingo**, **Gold Record**, **Hit or Miss**, **On Tour** (ohne Adventskalender) und **Back to Back**. Details: `Jukebox-App/CLAUDE.md`.
 - **Needle Drop:** Regeln (Leitern, Punkte, Tipps, Kategorien in `CATS`, Erfolge), Speicher-Aufbau (`mq.*`) oder Format der
   Tagesdatei geändert? Dann auch `Jukebox-App/ios/App/App/NeedleDrop/` anpassen (oder der Jukebox-Sitzung Bescheid geben).
 - Native Spiele nutzen **dieselben Daten** (data/*.json online) und **dieselben Speicher-Schlüssel** wie das Web-Spiel.
