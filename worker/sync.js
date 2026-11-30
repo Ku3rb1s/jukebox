@@ -80,7 +80,8 @@ async function rekey(env, from, to, keepPasskeys) {
     env.DB.prepare('UPDATE lb_score SET id = ? WHERE id = ?').bind(to, from),
     env.DB.prepare('UPDATE lb_high SET id = ? WHERE id = ?').bind(to, from),
     env.DB.prepare('UPDATE lb_streak SET id = ? WHERE id = ?').bind(to, from),
-    env.DB.prepare('UPDATE lb_player SET id = ?, pid = ? WHERE id = ?').bind(to, await pidOf(to), from),
+    // pid bleibt: Spieler, die diesen Namen ausgeblendet haben (hub.lbBlock auf ihren Geräten), sehen ihn auch nach dem Umzug nicht
+    env.DB.prepare('UPDATE lb_player SET id = ?, pid = COALESCE(pid, ?) WHERE id = ?').bind(to, await pidOf(from), from),
     env.DB.prepare('UPDATE lb_report SET target = ? WHERE target = ?').bind(to, from),
     env.DB.prepare("UPDATE lb_report SET reporter = 'c:' || ? WHERE reporter = 'c:' || ?").bind(to, from),
     keepPasskeys ? env.DB.prepare('UPDATE passkey SET id = ? WHERE id = ?').bind(to, from) : env.DB.prepare('DELETE FROM passkey WHERE id = ?').bind(from),
@@ -139,7 +140,7 @@ async function leaderboard(action, body, env, json, request) {
   const pubRow = async (x, extra = {}) => {
     const me = !!id && x.id === id, hidden = !me && (x.rep || 0) >= LB_REPORTS;
     const reported = me && (x.rep || 0) >= LB_REPORTS;   // der Spieler selbst erfährt, dass sein Name für andere ausgeblendet ist
-    return { rank: x.rank, name: hidden ? '' : x.name, emoji: hidden ? '🎧' : x.emoji, score: x.score, ...extra, pid: await pidOf(x.id),
+    return { rank: x.rank, name: hidden ? '' : x.name, emoji: hidden ? '🎧' : x.emoji, score: x.score, ...extra, pid: x.pid || await pidOf(x.id),
       ...(hidden ? { hidden: true } : {}), ...(reported ? { reported: true } : {}), me };
   };
   const out = async (results, extra, more = {}) => {
@@ -152,7 +153,7 @@ async function leaderboard(action, body, env, json, request) {
     if (!await known()) return json({ error: 'unknown' }, 404);
     const name = cleanName(body.name);
     if (!name) return json({ error: 'name' }, 400);
-    await env.DB.prepare('INSERT INTO lb_player (id, name, emoji, updated, pid) VALUES (?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET emoji = excluded.emoji, pid = excluded.pid,'
+    await env.DB.prepare('INSERT INTO lb_player (id, name, emoji, updated, pid) VALUES (?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET emoji = excluded.emoji, pid = COALESCE(lb_player.pid, excluded.pid),'
       + ' updated = CASE WHEN lb_player.name = excluded.name THEN lb_player.updated ELSE excluded.updated END, name = excluded.name')   // nur ein neuer Name setzt Meldungen zurück
       .bind(id, name, cleanEmoji(body.emoji), Date.now(), await pidOf(id)).run();
     return json({ ok: true, name });
@@ -212,9 +213,9 @@ async function leaderboard(action, body, env, json, request) {
   }
   if (action === 'list' && body.kind === 'streak') {
     if (!LB_STREAK[body.game]) return json({ error: 'game' }, 400);
-    const { results } = await env.DB.prepare('WITH r AS (SELECT s.id, p.name, p.emoji, s.streak AS score, s.at, ' + REP + ' FROM lb_streak s JOIN lb_player p ON p.id = s.id'
+    const { results } = await env.DB.prepare('WITH r AS (SELECT s.id, p.name, p.emoji, p.pid, s.streak AS score, s.at, ' + REP + ' FROM lb_streak s JOIN lb_player p ON p.id = s.id'
       + ' WHERE s.game = ?1 AND s.day >= ?2 AND s.streak > 0)'
-      + ' SELECT id, name, emoji, score, at, rep, RANK() OVER (ORDER BY score DESC) AS rank FROM r ORDER BY score DESC, at ASC').bind(body.game, berlinDay(-1)).all();
+      + ' SELECT id, name, emoji, pid, score, at, rep, RANK() OVER (ORDER BY score DESC) AS rank FROM r ORDER BY score DESC, at ASC').bind(body.game, berlinDay(-1)).all();
     return out(results, () => ({}));
   }
   if (action === 'list' && body.kind === 'high') {
@@ -223,11 +224,11 @@ async function leaderboard(action, body, env, json, request) {
     const best = !!H?.best && body.cat === 'best';
     if (!H || typeof body.cat !== 'string' || !(best || H.cat.test(body.cat))) return json({ error: 'game' }, 400);
     const src = best
-      ? 'SELECT id, name, emoji, score, at, cat, rep FROM (SELECT h.id, p.name, p.emoji, h.score, h.at, h.cat, ' + REP + ', ROW_NUMBER() OVER (PARTITION BY h.id ORDER BY h.score DESC, h.at ASC) AS n'
+      ? 'SELECT id, name, emoji, pid, score, at, cat, rep FROM (SELECT h.id, p.name, p.emoji, p.pid, h.score, h.at, h.cat, ' + REP + ', ROW_NUMBER() OVER (PARTITION BY h.id ORDER BY h.score DESC, h.at ASC) AS n'
         + ' FROM lb_high h JOIN lb_player p ON p.id = h.id WHERE h.game = ?1 AND h.cat LIKE ?2) WHERE n = 1'   // best = Muster der gültigen Kategorien
-      : 'SELECT h.id, p.name, p.emoji, h.score, h.at, NULL AS cat, ' + REP + ' FROM lb_high h JOIN lb_player p ON p.id = h.id WHERE h.game = ?1 AND h.cat = ?2';
+      : 'SELECT h.id, p.name, p.emoji, p.pid, h.score, h.at, NULL AS cat, ' + REP + ' FROM lb_high h JOIN lb_player p ON p.id = h.id WHERE h.game = ?1 AND h.cat = ?2';
     const { results } = await env.DB.prepare('WITH r AS (' + src + ')'
-      + ' SELECT id, name, emoji, score, at, cat, rep, RANK() OVER (ORDER BY score DESC) AS rank FROM r ORDER BY score DESC, at ASC').bind(...(best ? [body.game, typeof H.best === 'string' ? H.best : '%'] : [body.game, body.cat])).all();
+      + ' SELECT id, name, emoji, pid, score, at, cat, rep, RANK() OVER (ORDER BY score DESC) AS rank FROM r ORDER BY score DESC, at ASC').bind(...(best ? [body.game, typeof H.best === 'string' ? H.best : '%'] : [body.game, body.cat])).all();
     return out(results, x => (x.cat ? { cat: x.cat } : {}));
   }
   if (action === 'list') {
@@ -235,9 +236,9 @@ async function leaderboard(action, body, env, json, request) {
     if (!game) return json({ error: 'game' }, 400);
     const week = body.range === 'week', from = week ? weekStart() : berlinDay(), to = berlinDay();
     // Je Spieler: Punkte (heute bzw. Summe der Woche); bei Gleichstand steht vorne, wer früher fertig war
-    const rows = 'SELECT s.id, p.name, p.emoji, SUM(s.score) AS score, COUNT(*) AS days, MAX(s.at) AS at, ' + REP + ' FROM lb_score s JOIN lb_player p ON p.id = s.id'
+    const rows = 'SELECT s.id, p.name, p.emoji, p.pid, SUM(s.score) AS score, COUNT(*) AS days, MAX(s.at) AS at, ' + REP + ' FROM lb_score s JOIN lb_player p ON p.id = s.id'
       + ' WHERE s.game = ?1 AND s.day >= ?2 AND s.day <= ?3 GROUP BY s.id';
-    const { results } = await env.DB.prepare('WITH r AS (' + rows + ') SELECT id, name, emoji, score, days, at, rep, RANK() OVER (ORDER BY score DESC) AS rank FROM r ORDER BY score DESC, at ASC')
+    const { results } = await env.DB.prepare('WITH r AS (' + rows + ') SELECT id, name, emoji, pid, score, days, at, rep, RANK() OVER (ORDER BY score DESC) AS rank FROM r ORDER BY score DESC, at ASC')
       .bind(game, from, to).all();
     return out(results, x => ({ days: x.days }), { from, to });
   }

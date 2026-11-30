@@ -1,6 +1,8 @@
 # Neuerungen
 
 ## 30.11.2026
+- „Code löschen“ meldet nur noch Erfolg, wenn der Server wirklich gelöscht hat (sonst „Keine Verbindung“)
+- Bestenliste: Ausgeblendete Spieler bleiben nach dem Code-Umzug ausgeblendet; Austreten ohne Verbindung zeigt eine Meldung statt nichts
 - „Dein Code“ noch besser geschützt: Die Prüfsumme, unter der dein verschlüsselter Stand liegt, wird jetzt absichtlich langsam berechnet – Codes lassen sich damit nicht durchprobieren, selbst wenn jemand an die Datenbank käme. Du musst nichts tun.
 
 ## 29.11.2026

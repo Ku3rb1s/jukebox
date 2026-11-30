@@ -378,7 +378,12 @@ const Sync = (() => {
   /** Dieses Gerät trennen (Daten bleiben hier und beim Code) */
   function leave() { st = null; save(); others = {}; ls.del('jb.syncOthers'); emit(); dispatchEvent(new CustomEvent('jukebox-sync', { detail: { changed: [] } })); }
   /** Code samt Daten beim Server löschen (die Daten auf den Geräten bleiben) */
-  async function wipe() { if (!st) return; const { id } = await ready(st.code); await api('DELETE', id); leave(); }
+  async function wipe() {
+    if (!st) return; const { id } = await ready(st.code);
+    const r = await api('DELETE', id);
+    if (r.status !== 200 && r.status !== 404) throw new Error('offline');   // Server nicht erreicht → nicht „gelöscht“ melden
+    leave();
+  }
   /** Löschmarke setzen, z. B. „Alle Rekorde löschen“ (präfix = 'mq.best2.', genau ein Schlüssel: '=ot.astars') – gilt dann
       auf allen Geräten. Den neuen lokalen Stand vorher schreiben: er ist jünger als die Marke und wird dann übernommen. */
   function reset(prefix) { if (!st) return; (st.z ||= {})[prefix] = now(); save(); soon(500); }

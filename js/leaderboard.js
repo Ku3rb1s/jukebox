@@ -194,9 +194,8 @@ const Board = (() => {
     await load(true);
   }
   async function leave() {
-    const id = await myId();
-    if (!id) return;
-    try { await post('leave', { id }); remember(blank(id)); }
+    let id;
+    try { id = await myId(); if (!id) return; await post('leave', { id }); remember(blank(id)); }
     catch { msg = tx('Die Bestenliste ist gerade nicht erreichbar.'); return draw(); }
     fresh = false;
     await load(true);
@@ -206,7 +205,7 @@ const Board = (() => {
   function profileChanged() {
     clearTimeout(nameTimer);
     nameTimer = setTimeout(async () => {
-      const id = await myId(), p = Profile.get();
+      const id = await myId().catch(() => null), p = Profile.get();
       if (!id || !mem(id).on || (p.name || '').trim().length < 2) return;
       try { await post('join', { id, name: p.name, emoji: p.emoji }); if (sheet.open) load(true); }
       catch (e) { if (e.message === 'name') { msg = tx('Dieser Name geht leider nicht. Bitte nimm einen anderen.'); draw(); } }
