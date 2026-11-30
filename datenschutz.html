@@ -24,7 +24,7 @@
 <main>
   <a class="back" href="./">← Jukebox</a>
   <h1>Datenschutz</h1>
-  <p class="muted">Stand: 29. November 2026 · gilt für jukeboxquiz.de, alle Spiele der Jukebox und die Jukebox-App für iPhone und iPad.</p>
+  <p class="muted">Stand: 30. November 2026 · gilt für jukeboxquiz.de, alle Spiele der Jukebox und die Jukebox-App für iPhone und iPad.</p>
   <nav><a href="#de">Deutsch</a><a href="#en">English</a></nav>
 
   <section class="lang" id="de" lang="de">
@@ -32,7 +32,7 @@
     <ul>
       <li>Keine Anmeldung, keine Werbung, kein Tracking, keine Analyse-Werkzeuge, keine Cookies zur Wiedererkennung.</li>
       <li>Spielstände, Einstellungen und Profil (Name und Emoji) bleiben auf deinem Gerät.</li>
-      <li>Nur wenn du es selbst einschaltest, gehen Daten an einen Server: beim Abgleich zwischen Geräten (verschlüsselt), bei der Bestenliste (öffentlich) und bei Bingo-Lobbys.</li>
+      <li>Nur wenn du es selbst einschaltest, gehen Daten an einen Server: beim Abgleich zwischen Geräten (verschlüsselt), bei der Bestenliste (öffentlich) und beim Spielen mit Freunden (Bingo, Back to Back).</li>
     </ul>
 
     <h2>Verantwortlich</h2>
@@ -84,6 +84,10 @@
       <li>Die App fragt nach der <b>Kamera</b> nur, um den QR-Code einer Lobby zu scannen. Das Bild wird nicht gespeichert oder gesendet.</li>
     </ul>
 
+    <h2>Back to Back – mit Freunden</h2>
+    <p>Wer Back to Back mit Freunden spielt, kommt in einen Raum auf unserem Server (Cloudflare Workers / Durable Objects, Cloudflare, Inc.) –
+      ohne Anmeldung. Gespeichert werden für die Dauer des Raums nur der Spielername, das Emoji, die Karten und der Spielstand; jedes Gerät
+      bekommt eine zufällige Kennung zum Wiedereinsteigen. Ein Raum ohne Bewegung wird nach 6 Stunden gelöscht.</p>
     <h2>App für iPhone und iPad</h2>
     <p>Die App zeigt dieselben Inhalte wie jukeboxquiz.de und nutzt denselben Speicher. Erinnerungen an die Tages-Challenge sind
       <b>lokale Mitteilungen</b> – sie werden auf dem Gerät geplant, ohne Server. Das Widget liest nur den Stand auf deinem Gerät.
@@ -105,7 +109,7 @@
     <ul>
       <li>No sign-up, no ads, no tracking, no analytics, no tracking cookies.</li>
       <li>Progress, settings and your profile (name and emoji) stay on your device.</li>
-      <li>Data only goes to a server if you turn it on yourself: syncing between devices (encrypted), the leaderboard (public) and Bingo lobbies.</li>
+      <li>Data only goes to a server if you turn it on yourself: syncing between devices (encrypted), the leaderboard (public) and when playing with friends (Bingo, Back to Back).</li>
     </ul>
     <h2>Controller</h2>
     <p>Nik Rüggeberg<br>Email: <a href="mailto:nikrueggeberg00@gmail.com">nikrueggeberg00@gmail.com</a></p>
@@ -130,6 +134,10 @@
       closes it or opens a new one, at the latest 24 hours after the last change. Against abuse we count new lobbies, joins and wrong lobby codes per
       connection using a daily checksum of IP address and a secret key – the IP address itself is not stored. Hosts who play music via <b>Spotify</b> sign in directly
       with Spotify on their own device; we receive no Spotify data. The app uses the <b>camera</b> only to scan a lobby’s QR code; the image is neither stored nor sent.</p>
+    <h2>Back to Back – with friends</h2>
+    <p>Playing Back to Back with friends uses a room on our server (Cloudflare Workers / Durable Objects, Cloudflare, Inc.) – no sign-in. For as
+      long as the room exists we only store the player name, emoji, cards and game state; each device gets a random ID to rejoin. A room without
+      activity is deleted after 6 hours.</p>
     <h2>iPhone and iPad app</h2>
     <p>The app shows the same content as jukeboxquiz.de and uses the same storage. Daily reminders are <b>local notifications</b> scheduled on the device.
       The widget only reads data on your device. Photos are only saved when you choose “Save as image” (add-only access).</p>
