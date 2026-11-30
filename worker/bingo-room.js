@@ -25,9 +25,11 @@
 //
 // Bremsen gegen Missbrauch (Bingo teilt sich das Gratis-Kontingent des Workers mit Abgleich und Bestenliste):
 //   höchstens RATE_N Nachrichten in RATE_MS je Verbindung (sonst schließen; STRIKES× in STRIKE_MS → Anschluss BLOCK_MS gesperrt),
-//   höchstens MAX_CONN Verbindungen je Lobby, höchstens JOINS_PER_IP neue Spieler je Anschluss und Lobby.
+//   höchstens MAX_CONN Verbindungen je Lobby, höchstens JOINS_PER_MIN neue Spieler je Anschluss und Minute
+//   (eine Rate, keine Obergrenze: auf einer Party hängen alle im selben WLAN, also am selben Anschluss).
+//   Flut-Sperre je Anschluss + Gerät (nicht das ganze WLAN). Codes, die es nicht gibt: MISS_PER_HOUR verschiedene Codes je Anschluss
+//   und Stunde, gezählt hier im Raum (Tabelle limits) – eine bestehende Lobby ist davon nie betroffen.
 //   Anschluss = Prüfsumme aus IP + Schlüssel + Datum (ipKey im Worker, Kopfzeile x-mb-ip) – die IP selbst wird nicht gespeichert.
-//   Falsche Lobby-Codes zählt der Worker (sync.js, MB_MISS_PER_HOUR).
 
 const ALPH = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const IDLE = 24 * 3600e3;        // Lobby ohne Änderung → gelöscht (wie früher die 24-h-Regel)
@@ -39,7 +41,9 @@ const MAX_OD = 6;                // „beim Trennen“-Aufträge je Verbindung
 const RATE_N = 40, RATE_MS = 10_000;
 const STRIKES = 3, STRIKE_MS = 10 * 60e3, BLOCK_MS = 2 * 60e3;
 const MAX_CONN = 200;
-const JOINS_PER_IP = 10;
+const JOINS_PER_MIN = 40;
+const MISS_PER_HOUR = 30;
+const MAX_PATHS = 4 * MAXP + 20;   // „Neue Partie“ löscht je Spieler 4 Felder in einem Schritt
 export const CLOSE_SLOW = 4429, CLOSE_FULL = 4409;
 
 export const newBingoCode = () => Array.from(crypto.getRandomValues(new Uint8Array(4)), b => ALPH[b % ALPH.length]).join('');
@@ -67,7 +71,7 @@ function validBingo(b) {
   if (!isStr(b.g, 20) || !isNum(b.s) || b.s < 3 || b.s > 5) return false;
   for (const k of ['f', 'z']) if (b[k] != null && !isNum(b[k]) && typeof b[k] !== 'boolean') return false;
   const ks = entries(b.k);
-  return !!ks && ks.length <= 30 && ks.every(([, c]) => validCat(c));
+  return !!ks && ks.length <= 60 && ks.every(([, c]) => validCat(c));
 }
 /** round/match: frei aufgebaut, nur Texte begrenzt (wie "$f": "!newData.isString() || length <= 500") */
 function validLoose(v) { const e = entries(v); return !!e && e.every(([, x]) => typeof x !== 'string' || x.length <= 500); }
@@ -131,7 +135,9 @@ export class BingoRoom {
     this.ctx = ctx; this.env = env; this.doc = undefined;
     this.rate = new Map();      // Verbindung → [Fensterbeginn, Anzahl] (nur im Speicher – nach dem Ruhezustand frisch)
     this.strikes = new Map();   // Anschluss → Zeitpunkte des Schließens wegen Flut
-    this.blocked = new Map();   // Anschluss → gesperrt bis
+    this.blocked = new Map();   // Anschluss|Gerät → gesperrt bis
+    this.joinTimes = new Map(); // Anschluss → Zeitpunkte neuer Spieler (Rate JOINS_PER_MIN)
+    this.missIps = new Set();   // Anschlüsse, für die dieser (nicht vorhandene) Code schon gezählt ist
     // Lebenszeichen der Handys beantworten, ohne den Raum aufzuwecken (zählt nicht als Anfrage an den Raum)
     try { ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('ping', 'pong')); } catch {}
   }
@@ -141,13 +147,12 @@ export class BingoRoom {
       const raw = await this.ctx.storage.get('doc');
       this.doc = raw ? JSON.parse(raw) : null;
       this.touched = (await this.ctx.storage.get('touched')) || 0;
-      this.joins = (await this.ctx.storage.get('joins')) || {};   // Anschluss → uids neuer Spieler (Bremse JOINS_PER_IP)
     }
     return this.doc;
   }
   async save() {
     const now = Date.now();
-    if (this.doc == null) { await this.ctx.storage.deleteAll(); this.touched = 0; this.joins = {}; return; }
+    if (this.doc == null) { await this.ctx.storage.deleteAll(); this.touched = 0; return; }
     const first = !this.touched;
     this.touched = now;
     await this.ctx.storage.put({ doc: JSON.stringify(this.doc), touched: now });
@@ -172,46 +177,56 @@ export class BingoRoom {
     const [client, server] = Object.values(new WebSocketPair());
     // Abweisen mit Grund (sonst sieht der Browser nur „Verbindung fehlgeschlagen“)
     const refuse = (e, code) => { server.accept(); server.send(JSON.stringify({ t: 'err', e })); server.close(code, e); return new Response(null, { status: 101, webSocket: client }); };
-    if ((this.blocked.get(ip) || 0) > Date.now()) return refuse('blocked', CLOSE_SLOW);
     if (this.ctx.getWebSockets().length >= MAX_CONN) return refuse('full', CLOSE_FULL);
+    // Code gibt es nicht: zählen (jeder Code je Anschluss nur einmal – Wiederverbinden nach Standby zählt nicht mehrfach);
+    // erst wer sehr viele verschiedene falsche Codes probiert, wird gebremst
+    if (!(await this.load()) && (await this.missed(ip)) > MISS_PER_HOUR) return refuse('codes', CLOSE_SLOW);
     this.ctx.acceptWebSocket(server);
     server.serializeAttachment({ uid: null, od: [], ip });
-    if (!(await this.load())) await this.missed(ip);
     return new Response(null, { status: 101, webSocket: client });
   }
 
-  /** Code gibt es nicht: für die Bremse im Worker zählen (Tabelle limits, je Anschluss und Stunde) */
+  /** Code gibt es nicht: je Anschluss und Stunde zählen (Tabelle limits) → Anzahl verschiedener falscher Codes */
   async missed(ip) {
-    if (!ip || !this.env.DB) return;
-    const h = new Date().toISOString().slice(0, 13);
-    try { await this.env.DB.prepare('INSERT INTO limits (k, n, day) VALUES (?, 1, ?) ON CONFLICT(k) DO UPDATE SET n = n + 1').bind(`mbx:${ip.slice(0, 24)}:${h}`, h.slice(0, 10)).run(); } catch {}
+    if (!ip || !this.env.DB) return 0;
+    const h = new Date().toISOString().slice(0, 13), k = `mbx:${ip.slice(0, 24)}:${h}`;
+    try {
+      if (this.missIps.has(k)) return (await this.env.DB.prepare('SELECT n FROM limits WHERE k = ?').bind(k).first())?.n || 0;
+      this.missIps.add(k);
+      return (await this.env.DB.prepare('INSERT INTO limits (k, n, day) VALUES (?, 1, ?) ON CONFLICT(k) DO UPDATE SET n = n + 1 RETURNING n').bind(k, h.slice(0, 10)).first())?.n || 0;
+    } catch { return 0; }
   }
-  /** Nachrichten-Flut einer Verbindung? → schließen (der Client verbindet sich still neu); wiederholt → Anschluss kurz sperren */
-  flood(ws, ip) {
+  /** Nachrichten-Flut einer Verbindung? → schließen (der Client verbindet sich still neu); wiederholt → dieses Gerät kurz sperren */
+  flood(ws, key) {
     const now = Date.now(), r = this.rate.get(ws);
     if (!r || now - r[0] > RATE_MS) { this.rate.set(ws, [now, 1]); return false; }
     if (++r[1] <= RATE_N) return false;
     this.rate.delete(ws);
-    const st = (this.strikes.get(ip) || []).filter(t => now - t < STRIKE_MS).concat(now);
-    this.strikes.set(ip, st);
-    if (ip && st.length >= STRIKES) { this.blocked.set(ip, now + BLOCK_MS); this.strikes.delete(ip); }
+    const st = (this.strikes.get(key) || []).filter(t => now - t < STRIKE_MS).concat(now);
+    this.strikes.set(key, st);
+    if (st.length >= STRIKES) { this.blocked.set(key, now + BLOCK_MS); this.strikes.delete(key); }
     this.send(ws, { t: 'err', e: 'slow' });
     try { ws.close(CLOSE_SLOW, 'slow'); } catch {}
     return true;
   }
 
   send(ws, o) { try { ws.send(JSON.stringify(o)); } catch {} }
-  broadcast(o) { const s = JSON.stringify(o); for (const ws of this.ctx.getWebSockets()) { try { if (ws.readyState === 1) ws.send(s); } catch {} } }
+  /** an alle, die schon „hello“ gesagt (und damit den ganzen Stand bekommen) haben – sonst sähe ein neuer Client nur ein Bruchstück */
+  broadcast(o) { const s = JSON.stringify(o); for (const ws of this.ctx.getWebSockets()) { try { if (ws.readyState === 1 && ws.deserializeAttachment()?.hi) ws.send(s); } catch {} } }
 
   async webSocketMessage(ws, raw) {
     if (typeof raw !== 'string' || raw.length > MAX_MSG) return;
     let m; try { m = JSON.parse(raw); } catch { return; }
     if (!isObj(m)) return;
     const att = ws.deserializeAttachment() || { uid: null, od: [] };
-    if (m.t !== 'hello' && this.flood(ws, att.ip || '')) return;
+    const key = (att.ip || '') + '|' + (att.uid || '');
+    if (m.t !== 'hello' && this.flood(ws, key)) return;
     const d = await this.load();
     if (m.t === 'hello') {
-      att.uid = m.key ? await bingoUid(m.key) : null; att.od = [];
+      att.uid = m.key ? await bingoUid(m.key) : null; att.od = []; att.hi = true;
+      if ((this.blocked.get((att.ip || '') + '|' + (att.uid || '')) || 0) > Date.now()) {
+        this.send(ws, { t: 'err', e: 'blocked' }); try { ws.close(CLOSE_SLOW, 'blocked'); } catch {} return;
+      }
       ws.serializeAttachment(att);
       this.send(ws, { t: 'hi', uid: att.uid, now: Date.now(), t0: isNum(m.t0) ? m.t0 : 0 });
       this.send(ws, { t: 'doc', v: d });
@@ -256,7 +271,7 @@ export class BingoRoom {
   }
   /** Ein oder mehrere Pfade auf einmal ändern – ganz oder gar nicht */
   async write(uid, list, ip = '') {
-    if (!Array.isArray(list) || !list.length || list.length > 60) return 'bad';
+    if (!Array.isArray(list) || !list.length || list.length > MAX_PATHS) return 'bad';
     const vor = this.doc, now = Date.now();
     let nach = clone(vor);
     const units = new Map();
@@ -269,17 +284,13 @@ export class BingoRoom {
     for (const [p] of list) if (!this.allowed(uid, segsOf(p), vor, nach)) return 'denied';
     if (nach != null && (!isObj(nach) || !validDoc(nach, vor.host))) return 'invalid';
     if (nach != null && JSON.stringify(nach).length > MAX_DOC) return 'size';
-    // Neuer Spieler (nicht der Spielleiter): höchstens JOINS_PER_IP je Anschluss und Lobby – Wiederkommen derselben uid zählt nicht
-    let joined = false;
+    // Neuer Spieler (nicht der Spielleiter): höchstens JOINS_PER_MIN je Anschluss und Minute (ganze Party im selben WLAN geht)
     if (uid !== vor.host && !vor.players?.[uid] && nach?.players?.[uid]) {
-      const list = this.joins[ip] || [];
-      if (!list.includes(uid)) {
-        if (list.length >= JOINS_PER_IP) return 'many';
-        this.joins[ip] = list.concat(uid); joined = true;
-      }
+      const t = (this.joinTimes.get(ip) || []).filter(x => now - x < 60e3);
+      if (t.length >= JOINS_PER_MIN) return 'many';
+      this.joinTimes.set(ip, t.concat(now));
     }
     this.doc = nach;
-    if (joined) await this.ctx.storage.put('joins', this.joins);
     await this.save();
     if (nach == null) {   // Lobby gelöscht (Spielleiter hat beendet)
       this.broadcast({ t: 'w', u: [['', null]] });
@@ -298,6 +309,8 @@ export class BingoRoom {
     try { ws.close(1000); } catch {}
     if (!att?.uid || !att.od?.length) return;
     ws.serializeAttachment({ uid: att.uid, od: [] });
+    // Gerät ist schon wieder über eine neue Verbindung da (Netzwechsel, Standby): „beim Trennen“ nicht ausführen (sonst stünde es als offline da)
+    if (this.ctx.getWebSockets().some(o => o !== ws && o.readyState === 1 && o.deserializeAttachment()?.uid === att.uid)) return;
     if (!(await this.load())) return;
     for (const [p, v] of att.od) await this.write(att.uid, [[p, v]]);
     if (this.doc === null) this.closeAll();

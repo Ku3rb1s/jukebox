@@ -456,7 +456,6 @@ async function encore(path, request, env, json, origin) {
 export { BingoRoom } from './bingo-room.js';
 import { newBingoCode, bingoUid } from './bingo-room.js';
 const BINGO_LOBBIES_PER_DAY = 30;
-const MB_MISS_PER_HOUR = 30;              // falsche Lobby-Codes je Anschluss und Stunde, ab dann 429-Meldung „codes“
 async function bingo(path, request, env, json, origin) {
   if (path === '/mb/room') {
     if (request.method !== 'POST') return json({ error: 'method' }, 405);
@@ -479,18 +478,7 @@ async function bingo(path, request, env, json, origin) {
   if (!m) return json({ error: 'not found' }, 404);
   if (request.headers.get('Upgrade') !== 'websocket') return json({ error: 'websocket' }, 426);
   if (!ALLOWED.includes(origin) && !devOrigin(origin, env)) return json({ error: 'origin' }, 403);
-  const ip = await ipKey(request, env);
-  // Viele Codes, die es nicht gibt (Raten)? Erst ab MB_MISS_PER_HOUR je Anschluss und Stunde bremsen – Vertipper sind nie betroffen.
-  // Gezählt wird im Raum (bingo-room.js missed), nur „gibt es nicht“, keine Netzfehler. Antwort als WebSocket mit Grund (sonst sieht der Browser nichts).
-  try {
-    const h = new Date().toISOString().slice(0, 13);
-    const r = await env.DB.prepare('SELECT n FROM limits WHERE k = ?').bind(`mbx:${ip.slice(0, 24)}:${h}`).first();
-    if ((r?.n || 0) >= MB_MISS_PER_HOUR) {
-      const [client, server] = Object.values(new WebSocketPair());
-      server.accept(); server.send(JSON.stringify({ t: 'err', e: 'codes' })); server.close(4429, 'codes');
-      return new Response(null, { status: 101, webSocket: client });
-    }
-  } catch {}
+  const ip = await ipKey(request, env);   // Bremse für falsche Codes zählt der Raum selbst (bingo-room.js missed)
   const req = new Request(request); req.headers.set('x-mb-ip', ip);
   return env.MB.get(env.MB.idFromName(m[1])).fetch(req);
 }
