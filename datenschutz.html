@@ -142,5 +142,9 @@
       For questions, contact the address above.</p>
   </section>
 </main>
+<script>
+  // aus der App geöffnet (Browser-Fenster über der App): kein Link zur Web-Jukebox – zurück geht es mit „Fertig“
+  if (/[?&]app=1/.test(location.search)) document.querySelector('.back')?.remove();
+</script>
 </body>
 </html>
