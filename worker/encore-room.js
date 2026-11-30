@@ -137,8 +137,8 @@ export class EncoreRoom {
 
   // ---------- Züge und Lobby ----------
   handle(pid, m, ws) {
+    this.hostCheck();   // Gastgeber lange weg? → zuerst übergeben, dann zählt der neue
     const R = this.room, isHost = pid === R.host;
-    this.hostCheck();
     if (m.t === 'leave') return this.leave(pid);
     if (R.phase === 'lobby') {
       if (!isHost) return;
@@ -246,15 +246,18 @@ export class EncoreRoom {
     const r = Encore.play(G, pid, id, reason, wish);
     if (r.invalid) return r;
     const pre = p.pre; p.pre = false;
-    this.emit({ k: 'play', pid, card: r.card, ok: r.ok, effects: r.effects || [], penalty: r.penalty || [], won: !!r.won });
+    // „Zugabe!“: wer sie vorher gedrückt hat, hat gerufen – Computer-Gegner vergessen es manchmal.
+    // Schon VOR dem Zug-Ereignis festhalten, damit kein Handy kurz einen „Zugabe!“-Knopf zeigt.
+    let called = false;
     if (r.ok && !r.won && p.hand.length === 1) {
-      // „Zugabe!“: wer sie vorher gedrückt hat, hat gerufen – Computer-Gegner vergessen es manchmal
-      if (pre) { Encore.callEncore(G, pid); this.emit({ k: 'encore', pid }); }
+      if (pre) { Encore.callEncore(G, pid); called = true; }
       else if (bot) {
         if (G.R() < (FORGET[p.bot] || FORGET.normal)) p.forgot = true;
-        else { Encore.callEncore(G, pid); this.emit({ k: 'encore', pid }); }
+        else { Encore.callEncore(G, pid); called = true; }
       }
     }
+    this.emit({ k: 'play', pid, card: r.card, ok: r.ok, effects: r.effects || [], penalty: r.penalty || [], won: !!r.won });
+    if (called) this.emit({ k: 'encore', pid });
     if (G.winner != null) this.roundEnd();
     return r;
   }
@@ -324,6 +327,7 @@ export class EncoreRoom {
   /** Anwesenheit / „Erwischt!“-Knopf geändert – ohne Animation */
   presence() {
     const R = this.room;
+    this.hostCheck();
     if (R.phase === 'lobby') return this.broadcastState();
     this.broadcast(pid => ({ t: 'upd', view: this.viewFor(pid), seats: this.publicSeats(), host: R.host, match: R.match }));
   }
@@ -358,9 +362,9 @@ export class EncoreRoom {
         if (now < p.oneAt + GRACE) T.push({ k: 'tick', at: p.oneAt + GRACE });
         if (G.players.some(q => q.id !== p.id && this.botControlled(q.id))) T.push({ k: 'catch', pid: p.id, at: p.oneAt + (G.level === 'hard' ? 3000 : 4000) });
       }
-      // jemand ohne Verbindung wird gleich vertreten → die anderen sollen das sehen
-      for (const x of R.seats) if (!x.bot && !x.on && !x.left && now < x.off + AWAY_MS) T.push({ k: 'tick', at: x.off + AWAY_MS + 50 });
     }
+    // jemand ohne Verbindung wird gleich vertreten bzw. gibt den Gastgeber ab (auch in Lobby und Ergebnis) → die anderen sollen das sehen
+    for (const x of R.seats) if (!x.bot && !x.on && !x.left && now < x.off + AWAY_MS) T.push({ k: 'tick', at: x.off + AWAY_MS + 50 });
     T.push({ k: 'expire', at: R.touched + IDLE });
     R.timers = T;
     return Math.min(...T.map(t => t.at));
@@ -382,10 +386,10 @@ export class EncoreRoom {
     let tick = false;
     try {
       for (const t of (R.timers || []).filter(t => t.at <= now + 30)) {
+        if (t.k === 'tick') { tick = true; continue; }
         if (!R.G || R.G.winner != null) break;
         if (t.k === 'move' && this.botControlled(R.G.turn)) this.botTurn();
         else if (t.k === 'catch') this.botCatch(t.pid);
-        else if (t.k === 'tick') tick = true;
       }
     } catch (e) { console.error('encore alarm', e); this.room = undefined; await this.load(); return this.commit(false); }
     if (tick) this.presence();
