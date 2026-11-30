@@ -99,11 +99,11 @@
       "icon": "https://jukeboxquiz.de/back-to-back/icon-192.png?v=3",
       "color": "#22d3c5",
       "desc": {
-        "de": "Das Kartenspiel mit Songs: Leg einen Song ab, der zum letzten passt – Jahrzehnt, Genre oder Interpret. Allein oder mit Freunden.",
-        "en": "The card game with songs: play a song that fits the last one – decade, genre or artist. Solo or with friends.",
-        "fr": "Le jeu de cartes avec des chansons : pose une chanson qui va avec la précédente – décennie, genre ou artiste. Seul ou entre amis.",
-        "es": "El juego de cartas con canciones: juega una canción que encaje con la anterior – década, género o artista. Solo o con amigos.",
-        "nb": "Kortspillet med sanger: legg en sang som passer til den forrige – tiår, sjanger eller artist. Alene eller med venner."
+        "de": "Das Kartenspiel mit Songs – leg ab, was zum letzten passt.",
+        "en": "The card game with songs – play what fits the last one.",
+        "fr": "Le jeu de cartes avec des chansons – pose ce qui va avec la précédente.",
+        "es": "El juego de cartas con canciones – juega lo que encaje con la anterior.",
+        "nb": "Kortspillet med sanger – legg det som passer til den forrige."
       },
       "tags": ["solo", "nologin"]
     },
