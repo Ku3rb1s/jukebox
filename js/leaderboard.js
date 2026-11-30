@@ -127,8 +127,7 @@ const Board = (() => {
     const s = Sync.status();
     if (!s.connected) return null;
     if (idCache?.code === s.code) return idCache.id;
-    const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode('jukebox-sync-id|' + s.code));
-    const id = [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, '0')).join('').slice(0, 32);
+    const id = await Sync.idOf(s.code);   // langsame Prüfsumme (v2) wie in sync.js
     idCache = { code: s.code, id };
     return id;
   }

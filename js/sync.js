@@ -117,14 +117,38 @@ const Sync = (() => {
     return `${s.slice(0, 4)}-${s.slice(4, 8)}-${s.slice(8)}`;
   }
   let keyCache = null;
+  const hex = u8 => [...u8].map(b => b.toString(16).padStart(2, '0')).join('');
+  /** Prüfsumme (id) und Schlüssel aus dem Code. Die Prüfsumme ist absichtlich langsam (PBKDF2, v2): Wer die Datenbank des
+   *  Servers oder die Kennungen der Bestenliste hätte, könnte Codes damit nicht durchprobieren. legacy = alte, schnelle
+   *  Prüfsumme (v1) – nur noch für den einmaligen Umzug auf dem Server (upgrade). */
   async function keys(code) {
     if (keyCache?.code === code) return keyCache;
-    const idBuf = await crypto.subtle.digest('SHA-256', enc.encode('jukebox-sync-id|' + code));
-    const id = [...new Uint8Array(idBuf)].map(b => b.toString(16).padStart(2, '0')).join('').slice(0, 32);
-    const base = await crypto.subtle.importKey('raw', enc.encode(code), 'PBKDF2', false, ['deriveKey']);
-    const key = await crypto.subtle.deriveKey({ name: 'PBKDF2', salt: enc.encode('jukebox-sync-key-v1'), iterations: 150000, hash: 'SHA-256' },
-      base, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
-    return keyCache = { code, id, key };
+    const base = await crypto.subtle.importKey('raw', enc.encode(code), 'PBKDF2', false, ['deriveKey', 'deriveBits']);
+    const [idBits, key, legacyBuf] = await Promise.all([
+      crypto.subtle.deriveBits({ name: 'PBKDF2', salt: enc.encode('jukebox-sync-id-v2'), iterations: 150000, hash: 'SHA-256' }, base, 128),
+      crypto.subtle.deriveKey({ name: 'PBKDF2', salt: enc.encode('jukebox-sync-key-v1'), iterations: 150000, hash: 'SHA-256' },
+        base, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']),
+      crypto.subtle.digest('SHA-256', enc.encode('jukebox-sync-id|' + code)),
+    ]);
+    return keyCache = { code, id: hex(new Uint8Array(idBits)), legacy: hex(new Uint8Array(legacyBuf)).slice(0, 32), key };
+  }
+  /** Wie keys(), aber vorher einmal den Eintrag auf dem Server von der alten auf die neue Prüfsumme umziehen
+   *  (gibt es ihn unter der neuen schon oder unter keiner, passiert nichts). Pro Code nur einmal je Gerät. */
+  const upgraded = new Set(ls.get('jb.syncV2', []));
+  async function ready(code) {
+    const k = await keys(code);
+    if (upgraded.has(k.id)) return k;
+    const r = await fetch(API + k.legacy + '/upgrade', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ to: k.id }), cache: 'no-store' }).catch(() => null);
+    // 200 = umgezogen oder schon da · 404 „unknown“ = kein alter Eintrag. Alles andere (offline, Server kennt den Umzug noch nicht)
+    // → später nochmal; nie aus Versehen „Code gibt es nicht“ annehmen
+    const j = r ? await r.json().catch(() => ({})) : {};
+    if (!r || !(r.status === 200 || (r.status === 404 && j.error === 'unknown'))) throw new Error('server ' + (r?.status || 0));
+    upgraded.add(k.id); ls.set('jb.syncV2', [...upgraded].slice(-5));
+    // Bestenliste: Stand gehörte zur alten Prüfsumme – mitnehmen (sonst gälte man als ausgetreten)
+    const m = ls.get('hub.lb', null);
+    if (m && m.id === k.legacy) { m.id = k.id; ls.set('hub.lb', m); }
+    return k;
   }
   const b64 = u8 => { let s = ''; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode(...u8.subarray(i, i + 0x8000)); return btoa(s); };
   const unb64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
@@ -212,7 +236,7 @@ const Sync = (() => {
     if (running) return running;
     running = (async () => {
       try {
-        const { id, key } = await keys(st.code);
+        const { id, key } = st.fresh ? await keys(st.code) : await ready(st.code);
         const local = collect();
         for (let attempt = 0; attempt < 4; attempt++) {
           let doc = { v: 1, k: {}, d: {}, z: {} }, rev = 0;
@@ -301,7 +325,7 @@ const Sync = (() => {
   async function join(input) {
     const code = normCode(input);
     if (!code) throw new Error('invalid');
-    const { id } = await keys(code);
+    let id; try { ({ id } = await ready(code)); } catch { throw new Error('offline'); }
     const got = await api('GET', id).catch(() => ({ status: 0 }));
     if (got.status === 404) throw new Error('unknown');
     if (got.status !== 200) throw new Error('offline');
@@ -336,7 +360,7 @@ const Sync = (() => {
   async function changeCode() {
     if (!st) throw new Error('offline');
     if (!(await syncNow())) throw new Error('offline');                 // erst alles hochladen, was dieses Gerät noch hat
-    const old = await keys(st.code), got = await api('GET', old.id).catch(() => ({ status: 0 }));
+    const old = await ready(st.code), got = await api('GET', old.id).catch(() => ({ status: 0 }));
     if (got.status !== 200) throw new Error('offline');
     const doc = await open(got.data, old.key);
     doc.n = { [st.dev]: doc.n?.[st.dev] || { name: deviceName(), seen: today(), since: today() } };   // nur dieses Gerät bleibt verbunden
@@ -354,7 +378,7 @@ const Sync = (() => {
   /** Dieses Gerät trennen (Daten bleiben hier und beim Code) */
   function leave() { st = null; save(); others = {}; ls.del('jb.syncOthers'); emit(); dispatchEvent(new CustomEvent('jukebox-sync', { detail: { changed: [] } })); }
   /** Code samt Daten beim Server löschen (die Daten auf den Geräten bleiben) */
-  async function wipe() { if (!st) return; const { id } = await keys(st.code); await api('DELETE', id); leave(); }
+  async function wipe() { if (!st) return; const { id } = await ready(st.code); await api('DELETE', id); leave(); }
   /** Löschmarke setzen, z. B. „Alle Rekorde löschen“ (präfix = 'mq.best2.', genau ein Schlüssel: '=ot.astars') – gilt dann
       auf allen Geräten. Den neuen lokalen Stand vorher schreiben: er ist jünger als die Marke und wird dann übernommen. */
   function reset(prefix) { if (!st) return; (st.z ||= {})[prefix] = now(); save(); soon(500); }
@@ -416,7 +440,7 @@ const Sync = (() => {
     if (!st) return Promise.resolve(null);
     return boardBusy ||= (async () => {
       try {
-        const { id } = await keys(st.code);
+        const { id } = await ready(st.code);
         let m = ls.get('hub.lb', null);
         if (!m || m.id !== id) m = { id, on: false, sent: {}, hs: {}, st: {} };
         m.sent ||= {}; m.hs ||= {}; m.st ||= {};
@@ -457,5 +481,8 @@ const Sync = (() => {
   });
   addEventListener('storage', e => { if (e.key === 'jb.sync') { st = ls.get('jb.sync', null); emit(); } }); // anderer Tab
 
-  return { status, create, join, leave, wipe, reset, view, onStatus, syncNow, normCode, boardSend, devices, removeDevice, wasRemoved, changeCode };
+  /** Prüfsumme eines Codes für Bestenliste und Passkeys (zieht den Eintrag vorher wenn nötig auf die neue um) */
+  async function idOf(code) { return (await ready(code)).id; }
+
+  return { status, create, join, leave, wipe, reset, view, onStatus, syncNow, normCode, boardSend, devices, removeDevice, wasRemoved, changeCode, idOf };
 })();

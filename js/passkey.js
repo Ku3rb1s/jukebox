@@ -35,11 +35,8 @@ const Passkey = (() => {
     if (!r.ok) throw fail(j.error || 'offline', { why: j.why });
     return j;
   }
-  // Prüfsumme des Codes wie in shared/js/sync.js
-  async function idOf(code) {
-    const buf = await crypto.subtle.digest('SHA-256', enc('jukebox-sync-id|' + code));
-    return [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, '0')).join('').slice(0, 32);
-  }
+  // Prüfsumme des Codes – von sync.js (langsame Prüfsumme v2, zieht den Eintrag vorher wenn nötig um)
+  const idOf = code => Sync.idOf(code);
   // Feste Nutzerkennung je Code (aus der Prüfsumme): ein neuer Versuch ersetzt im Passwortmanager den alten Passkey,
   // statt einen weiteren daneben zu legen – und der Passwortmanager kann aufräumen (signalAllAcceptedCredentials).
   async function userOf(id) { return new Uint8Array(await crypto.subtle.digest('SHA-256', enc('jukebox-user|' + id))).slice(0, 16); }

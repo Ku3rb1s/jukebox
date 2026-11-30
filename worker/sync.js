@@ -8,6 +8,7 @@
 //   PUT    /sync/<id>          ← { rev, data }  rev = Version, auf der die Änderung beruht; passt sie nicht → 409 mit dem aktuellen Stand
 //                                               rev 0 = neuen Code anlegen (höchstens NEW_PER_DAY pro Anschluss und Tag, sonst 429)
 //   DELETE /sync/<id>          → Eintrag löschen (auch die Einträge in der Bestenliste)
+//   POST   /sync/<alt>/upgrade ← { to }        Umzug auf die langsame Prüfsumme (v2); alte bleibt 30 Tage als Weiterleitung
 //   POST   /sync/<id>/move     ← { to, data }  „Code wechseln“: Stand unter der neuen Prüfsumme anlegen, alte löschen, Bestenliste mitnehmen.
 //                                               Passkeys des alten Codes werden gelöscht (sie schließen nur den alten Code auf). Zählt nicht als neuer Code.
 //
@@ -73,6 +74,25 @@ const STREAK_MAX = 3650;
 const LB_TOP = 25;
 const LB_REPORTS = 3;                        // so viele Meldungen (verschiedene Melder) blenden einen Namen aus
 // Öffentliche Kennung eines Eintrags (zum Melden/Ausblenden) – aus der Prüfsumme abgeleitet, verrät sie nicht
+/** Alles, was an einem Code hängt, auf eine andere Prüfsumme umschreiben (Bestenliste, Meldungen, Passkeys) */
+async function rekey(env, from, to, keepPasskeys) {
+  return [
+    env.DB.prepare('UPDATE lb_score SET id = ? WHERE id = ?').bind(to, from),
+    env.DB.prepare('UPDATE lb_high SET id = ? WHERE id = ?').bind(to, from),
+    env.DB.prepare('UPDATE lb_streak SET id = ? WHERE id = ?').bind(to, from),
+    env.DB.prepare('UPDATE lb_player SET id = ?, pid = ? WHERE id = ?').bind(to, await pidOf(to), from),
+    env.DB.prepare('UPDATE lb_report SET target = ? WHERE target = ?').bind(to, from),
+    env.DB.prepare("UPDATE lb_report SET reporter = 'c:' || ? WHERE reporter = 'c:' || ?").bind(to, from),
+    keepPasskeys ? env.DB.prepare('UPDATE passkey SET id = ? WHERE id = ?').bind(to, from) : env.DB.prepare('DELETE FROM passkey WHERE id = ?').bind(from),
+  ];
+}
+const ALIAS_KEEP = 30 * 864e5;
+/** Alte Prüfsumme (Gerät noch nicht aktualisiert) → neue, solange die Weiterleitung gilt */
+async function resolveId(env, id) {
+  if (!id) return id;
+  const a = await env.DB.prepare('SELECT new FROM sync_alias WHERE old = ? AND until > ?').bind(id, Date.now()).first().catch(() => null);
+  return a?.new || id;
+}
 const pidOf = async id => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode('jukebox-lb-pid|' + id)))]
   .map(b => b.toString(16).padStart(2, '0')).join('').slice(0, 16);
 // Zahl der Meldungen seit der letzten Namensänderung – als Spalte „rep“ in den Listen
@@ -112,7 +132,7 @@ function cleanName(n) {
 const cleanEmoji = e => { const s = [...String(e || '')].slice(0, 8).join(''); return /^(?:\p{Extended_Pictographic}|\u200d|\ufe0f|[\u{1F3FB}-\u{1F3FF}])+$/u.test(s) && /\p{Extended_Pictographic}/u.test(s) ? s : '🎧'; };
 
 async function leaderboard(action, body, env, json, request) {
-  const id = typeof body.id === 'string' && /^[0-9a-f]{32}$/.test(body.id) ? body.id : null;
+  const id = await resolveId(env, typeof body.id === 'string' && /^[0-9a-f]{32}$/.test(body.id) ? body.id : null);
   const known = async () => !!id && !!await env.DB.prepare('SELECT 1 FROM sync WHERE id = ?').bind(id).first();
   const player = async () => !!id && !!await env.DB.prepare('SELECT 1 FROM lb_player WHERE id = ?').bind(id).first();
   // Eintrag für die Liste: gemeldete Namen ausgeblendet (außer für den Spieler selbst)
@@ -361,7 +381,7 @@ async function checkAssertion(env, body, origin, challengeId, ip) {
 // → sonst complete (erste Anmeldung mit dem Passkey liefert das Geheimnis, dann wird der verschlüsselte Code gespeichert).
 // Ein Passkey ohne verschlüsselten Code ist „ausstehend“ (wrapped = ''): Er steht in der Liste und kann später fertig verbunden werden.
 async function passkey(action, body, env, json, origin, request) {
-  const id = typeof body.id === 'string' && /^[0-9a-f]{32}$/.test(body.id) ? body.id : null;
+  const id = await resolveId(env, typeof body.id === 'string' && /^[0-9a-f]{32}$/.test(body.id) ? body.id : null);
   const cred = typeof body.cred === 'string' && /^[A-Za-z0-9_-]{16,700}$/.test(body.cred) ? body.cred : null;
   const known = async () => !!id && !!await env.DB.prepare('SELECT 1 FROM sync WHERE id = ?').bind(id).first();
   const ip = await ipKey(request, env);
@@ -515,6 +535,23 @@ export default {
       let body; try { body = JSON.parse(text); } catch { return json({ error: 'bad json' }, 400); }
       return passkey(pk[1], body && typeof body === 'object' ? body : {}, env, json, origin, request);
     }
+    // Umzug auf die langsame Prüfsumme (v2): Gerät kennt den Code, schickt alte und neue Prüfsumme. Daten, Bestenliste und
+    // Passkeys ziehen um; die alte bleibt 30 Tage als Weiterleitung für Geräte, die noch die alte Version haben.
+    const up = path.match(/^\/sync\/([0-9a-f]{32})\/upgrade$/);
+    if (up) {
+      if (request.method !== 'POST') return json({ error: 'method' }, 405);
+      let to; try { ({ to } = JSON.parse((await request.text()).slice(0, 200))); } catch { return json({ error: 'bad json' }, 400); }
+      const from = up[1];
+      if (typeof to !== 'string' || !/^[0-9a-f]{32}$/.test(to) || to === from) return json({ error: 'bad data' }, 400);
+      if (await env.DB.prepare('SELECT 1 FROM sync WHERE id = ?').bind(to).first()) return json({ ok: true, already: true });
+      if (!await env.DB.prepare('SELECT 1 FROM sync WHERE id = ?').bind(from).first()) return json({ error: 'unknown' }, 404);
+      await env.DB.batch([
+        env.DB.prepare('UPDATE sync SET id = ? WHERE id = ?').bind(to, from),
+        ...await rekey(env, from, to, true),
+        env.DB.prepare('INSERT INTO sync_alias (old, new, until) VALUES (?, ?, ?) ON CONFLICT(old) DO UPDATE SET new = excluded.new, until = excluded.until').bind(from, to, Date.now() + ALIAS_KEEP),
+      ]);
+      return json({ ok: true });
+    }
     const mv = path.match(/^\/sync\/([0-9a-f]{32})\/move$/);
     if (mv) {
       if (request.method !== 'POST') return json({ error: 'method' }, 405);
@@ -522,7 +559,7 @@ export default {
       if (text.length > MAX + 200) return json({ error: 'too large' }, 413);
       let to, data;
       try { ({ to, data } = JSON.parse(text)); } catch { return json({ error: 'bad json' }, 400); }
-      const from = mv[1];
+      const from = await resolveId(env, mv[1]);
       if (typeof to !== 'string' || !/^[0-9a-f]{32}$/.test(to) || to === from || typeof data !== 'string' || !data || data.length > MAX || !/^[A-Za-z0-9+/=]+$/.test(data))
         return json({ error: 'bad data' }, 400);
       if (!await env.DB.prepare('SELECT 1 FROM sync WHERE id = ?').bind(from).first()) return json({ error: 'unknown' }, 404);
@@ -531,19 +568,14 @@ export default {
       await env.DB.batch([
         env.DB.prepare('INSERT INTO sync (id, rev, data, updated) VALUES (?, 1, ?, ?)').bind(to, data, Date.now()),
         env.DB.prepare('DELETE FROM sync WHERE id = ?').bind(from),
-        env.DB.prepare('UPDATE lb_score SET id = ? WHERE id = ?').bind(to, from),
-        env.DB.prepare('UPDATE lb_high SET id = ? WHERE id = ?').bind(to, from),
-        env.DB.prepare('UPDATE lb_streak SET id = ? WHERE id = ?').bind(to, from),
-        env.DB.prepare('UPDATE lb_player SET id = ?, pid = ? WHERE id = ?').bind(to, await pidOf(to), from),
-        env.DB.prepare('UPDATE lb_report SET target = ? WHERE target = ?').bind(to, from),
-        env.DB.prepare("UPDATE lb_report SET reporter = 'c:' || ? WHERE reporter = 'c:' || ?").bind(to, from),
-        env.DB.prepare('DELETE FROM passkey WHERE id = ?').bind(from),
+        ...await rekey(env, from, to, false),
+        env.DB.prepare('DELETE FROM sync_alias WHERE new = ?').bind(from),   // gewechselter Code: alte Weiterleitungen gelten nicht mehr
       ]);
       return json({ rev: 1 });
     }
     const m = path.match(/^\/sync\/([0-9a-f]{32})$/);
     if (!m) return json({ error: 'not found' }, 404);
-    const id = m[1];
+    const id = await resolveId(env, m[1]);
 
     if (request.method === 'GET') {
       const row = await env.DB.prepare('SELECT rev, data FROM sync WHERE id = ?').bind(id).first();
@@ -553,7 +585,7 @@ export default {
       await env.DB.batch([env.DB.prepare('DELETE FROM sync WHERE id = ?').bind(id),
         env.DB.prepare('DELETE FROM lb_score WHERE id = ?').bind(id), env.DB.prepare('DELETE FROM lb_high WHERE id = ?').bind(id), env.DB.prepare('DELETE FROM lb_streak WHERE id = ?').bind(id),
         env.DB.prepare('DELETE FROM lb_player WHERE id = ?').bind(id), env.DB.prepare("DELETE FROM lb_report WHERE target = ? OR reporter = 'c:' || ?").bind(id, id),
-        env.DB.prepare('DELETE FROM passkey WHERE id = ?').bind(id)]);
+        env.DB.prepare('DELETE FROM passkey WHERE id = ?').bind(id), env.DB.prepare('DELETE FROM sync_alias WHERE new = ?').bind(id)]);
       return json({ ok: true });
     }
     if (request.method === 'PUT') {
@@ -603,6 +635,7 @@ export default {
       env.DB.prepare('DELETE FROM passkey WHERE id NOT IN (SELECT id FROM sync)'),
       env.DB.prepare("DELETE FROM passkey WHERE wrapped = '' AND created < ?").bind(now - 30 * 864e5),   // nie fertig verbunden
       env.DB.prepare('DELETE FROM pk_challenge WHERE exp < ?').bind(now),
+      env.DB.prepare('DELETE FROM sync_alias WHERE until < ? OR new NOT IN (SELECT id FROM sync)').bind(now),
     ]);
   },
 };

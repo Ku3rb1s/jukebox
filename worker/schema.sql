@@ -89,3 +89,11 @@ CREATE TABLE IF NOT EXISTS pk_challenge (
   c TEXT PRIMARY KEY,
   exp INTEGER NOT NULL
 );
+
+-- Umzug auf die langsame Prüfsumme (v2, PBKDF2 auf dem Gerät): alte Prüfsumme → neue, 30 Tage lang als Weiterleitung für
+-- Geräte, die noch nicht aktualisiert sind. Danach gelöscht (die alte, schnell zu berechnende Prüfsumme soll nicht liegen bleiben).
+CREATE TABLE IF NOT EXISTS sync_alias (
+  old TEXT PRIMARY KEY,
+  new TEXT NOT NULL,
+  until INTEGER NOT NULL
+);

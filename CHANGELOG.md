@@ -1,5 +1,8 @@
 # Neuerungen
 
+## 30.11.2026
+- „Dein Code“ noch besser geschützt: Die Prüfsumme, unter der dein verschlüsselter Stand liegt, wird jetzt absichtlich langsam berechnet – Codes lassen sich damit nicht durchprobieren, selbst wenn jemand an die Datenbank käme. Du musst nichts tun.
+
 ## 29.11.2026
 - „Dein Code“: Liste der Geräte mit deinem Code – fremde Geräte abmelden; „Code wechseln“ (der alte gilt nicht mehr); mit Passkey zuerst anmelden; in der App Code nur nach Face ID anzeigen
 - Einstellungen: „Über die App“ mit Neuerungen, Feedback und Version
