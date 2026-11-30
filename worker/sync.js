@@ -73,6 +73,35 @@ const STREAK_MAX = 3650;
 const LB_TOP = 25;
 const LB_REPORTS = 3;                        // so viele Meldungen (verschiedene Melder) blenden einen Namen aus
 // Öffentliche Kennung eines Eintrags (zum Melden/Ausblenden) – aus der Prüfsumme abgeleitet, verrät sie nicht
+/** Speicher-Schlüssel eines Codes: die Prüfsumme vom Gerät (32 Zeichen) wird mit dem geheimen Server-Schlüssel PEPPER
+ *  (Cloudflare-Secret, nicht in der Datenbank) zu 40 Zeichen umgerechnet. Wer nur die Datenbank oder die öffentlichen
+ *  Kennungen der Bestenliste hat, kann Codes damit nicht mehr durchprobieren. Ohne PEPPER (lokal) bleibt alles wie bisher. */
+async function storeKey(env, raw) {
+  if (!raw || !env.PEPPER) return raw;
+  const k = await crypto.subtle.importKey('raw', new TextEncoder().encode('jukebox-id|' + env.PEPPER), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  return [...new Uint8Array(await crypto.subtle.sign('HMAC', k, new TextEncoder().encode(raw)))].map(b => b.toString(16).padStart(2, '0')).join('').slice(0, 40);
+}
+/** Alles, was an einem Code hängt, auf einen neuen Schlüssel umschreiben (Abgleich, Bestenliste, Meldungen, Passkeys) */
+async function rekey(env, from, to, keepPasskeys) {
+  return [
+    env.DB.prepare('UPDATE lb_score SET id = ? WHERE id = ?').bind(to, from),
+    env.DB.prepare('UPDATE lb_high SET id = ? WHERE id = ?').bind(to, from),
+    env.DB.prepare('UPDATE lb_streak SET id = ? WHERE id = ?').bind(to, from),
+    env.DB.prepare('UPDATE lb_player SET id = ?, pid = ? WHERE id = ?').bind(to, await pidOf(to), from),
+    env.DB.prepare('UPDATE lb_report SET target = ? WHERE target = ?').bind(to, from),
+    env.DB.prepare("UPDATE lb_report SET reporter = 'c:' || ? WHERE reporter = 'c:' || ?").bind(to, from),
+    keepPasskeys ? env.DB.prepare('UPDATE passkey SET id = ? WHERE id = ?').bind(to, from) : env.DB.prepare('DELETE FROM passkey WHERE id = ?').bind(from),
+  ];
+}
+/** Eintrag aus der Zeit vor PEPPER (32 Zeichen) beim ersten Zugriff auf den neuen Schlüssel umziehen – Geräte merken nichts davon */
+async function adopt(env, raw, key) {
+  if (!raw || raw === key) return;
+  if (!await env.DB.prepare('SELECT 1 FROM sync WHERE id = ?').bind(raw).first()) return;
+  if (await env.DB.prepare('SELECT 1 FROM sync WHERE id = ?').bind(key).first()) return;   // schon umgezogen (gleichzeitige Anfrage)
+  await env.DB.batch([env.DB.prepare('UPDATE sync SET id = ? WHERE id = ?').bind(key, raw), ...await rekey(env, raw, key, true)]);
+}
+/** Prüfsumme vom Gerät → Speicher-Schlüssel (und alten Eintrag dabei umziehen) */
+async function resolveId(env, raw) { const key = await storeKey(env, raw); await adopt(env, raw, key); return key; }
 const pidOf = async id => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode('jukebox-lb-pid|' + id)))]
   .map(b => b.toString(16).padStart(2, '0')).join('').slice(0, 16);
 // Zahl der Meldungen seit der letzten Namensänderung – als Spalte „rep“ in den Listen
@@ -112,7 +141,7 @@ function cleanName(n) {
 const cleanEmoji = e => { const s = [...String(e || '')].slice(0, 8).join(''); return /^(?:\p{Extended_Pictographic}|\u200d|\ufe0f|[\u{1F3FB}-\u{1F3FF}])+$/u.test(s) && /\p{Extended_Pictographic}/u.test(s) ? s : '🎧'; };
 
 async function leaderboard(action, body, env, json, request) {
-  const id = typeof body.id === 'string' && /^[0-9a-f]{32}$/.test(body.id) ? body.id : null;
+  const id = await resolveId(env, typeof body.id === 'string' && /^[0-9a-f]{32}$/.test(body.id) ? body.id : null);
   const known = async () => !!id && !!await env.DB.prepare('SELECT 1 FROM sync WHERE id = ?').bind(id).first();
   const player = async () => !!id && !!await env.DB.prepare('SELECT 1 FROM lb_player WHERE id = ?').bind(id).first();
   // Eintrag für die Liste: gemeldete Namen ausgeblendet (außer für den Spieler selbst)
@@ -361,7 +390,7 @@ async function checkAssertion(env, body, origin, challengeId, ip) {
 // → sonst complete (erste Anmeldung mit dem Passkey liefert das Geheimnis, dann wird der verschlüsselte Code gespeichert).
 // Ein Passkey ohne verschlüsselten Code ist „ausstehend“ (wrapped = ''): Er steht in der Liste und kann später fertig verbunden werden.
 async function passkey(action, body, env, json, origin, request) {
-  const id = typeof body.id === 'string' && /^[0-9a-f]{32}$/.test(body.id) ? body.id : null;
+  const id = await resolveId(env, typeof body.id === 'string' && /^[0-9a-f]{32}$/.test(body.id) ? body.id : null);
   const cred = typeof body.cred === 'string' && /^[A-Za-z0-9_-]{16,700}$/.test(body.cred) ? body.cred : null;
   const known = async () => !!id && !!await env.DB.prepare('SELECT 1 FROM sync WHERE id = ?').bind(id).first();
   const ip = await ipKey(request, env);
@@ -522,28 +551,23 @@ export default {
       if (text.length > MAX + 200) return json({ error: 'too large' }, 413);
       let to, data;
       try { ({ to, data } = JSON.parse(text)); } catch { return json({ error: 'bad json' }, 400); }
-      const from = mv[1];
-      if (typeof to !== 'string' || !/^[0-9a-f]{32}$/.test(to) || to === from || typeof data !== 'string' || !data || data.length > MAX || !/^[A-Za-z0-9+/=]+$/.test(data))
+      if (typeof to !== 'string' || !/^[0-9a-f]{32}$/.test(to) || to === mv[1] || typeof data !== 'string' || !data || data.length > MAX || !/^[A-Za-z0-9+/=]+$/.test(data))
         return json({ error: 'bad data' }, 400);
+      const from = await resolveId(env, mv[1]);
+      to = await storeKey(env, to);
       if (!await env.DB.prepare('SELECT 1 FROM sync WHERE id = ?').bind(from).first()) return json({ error: 'unknown' }, 404);
       if (await env.DB.prepare('SELECT 1 FROM sync WHERE id = ?').bind(to).first()) return json({ error: 'exists' }, 409);
       // alles in einem Schritt: neuer Stand, alter weg, Bestenliste und Meldungen umschreiben, alte Passkeys löschen
       await env.DB.batch([
         env.DB.prepare('INSERT INTO sync (id, rev, data, updated) VALUES (?, 1, ?, ?)').bind(to, data, Date.now()),
         env.DB.prepare('DELETE FROM sync WHERE id = ?').bind(from),
-        env.DB.prepare('UPDATE lb_score SET id = ? WHERE id = ?').bind(to, from),
-        env.DB.prepare('UPDATE lb_high SET id = ? WHERE id = ?').bind(to, from),
-        env.DB.prepare('UPDATE lb_streak SET id = ? WHERE id = ?').bind(to, from),
-        env.DB.prepare('UPDATE lb_player SET id = ?, pid = ? WHERE id = ?').bind(to, await pidOf(to), from),
-        env.DB.prepare('UPDATE lb_report SET target = ? WHERE target = ?').bind(to, from),
-        env.DB.prepare("UPDATE lb_report SET reporter = 'c:' || ? WHERE reporter = 'c:' || ?").bind(to, from),
-        env.DB.prepare('DELETE FROM passkey WHERE id = ?').bind(from),
+        ...await rekey(env, from, to, false),
       ]);
       return json({ rev: 1 });
     }
     const m = path.match(/^\/sync\/([0-9a-f]{32})$/);
     if (!m) return json({ error: 'not found' }, 404);
-    const id = m[1];
+    const id = await resolveId(env, m[1]);
 
     if (request.method === 'GET') {
       const row = await env.DB.prepare('SELECT rev, data FROM sync WHERE id = ?').bind(id).first();
@@ -589,6 +613,11 @@ export default {
 
   async scheduled(event, env) {
     const now = Date.now();
+    // Einträge aus der Zeit vor PEPPER, die seitdem nicht benutzt wurden, ebenfalls umziehen (die alten Prüfsummen sollen nicht liegen bleiben)
+    if (env.PEPPER) {
+      const { results } = await env.DB.prepare('SELECT id FROM sync WHERE length(id) = 32 LIMIT 2000').all();
+      for (const r of results) await adopt(env, r.id, await storeKey(env, r.id));
+    }
     await env.DB.batch([
       env.DB.prepare('DELETE FROM sync WHERE updated < ?').bind(now - KEEP),
       env.DB.prepare('DELETE FROM sync WHERE rev <= 1 AND updated < ?').bind(now - KEEP_UNUSED),

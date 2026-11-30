@@ -65,6 +65,8 @@ eigene Kürzel und ruft `Sync.leave()` auf.
 
 - Code in der Jukebox erstellen oder eingeben: Fenster „Dein Code“ (Knopf unten auf der Startseite oder Einstellungen → „Dein Code“, Link `jukebox/#sync`, QR `jukebox/#code=…`).
 - Alles wird im Browser mit dem Code verschlüsselt (AES-GCM). Der Server sieht nur eine Prüfsumme und unlesbare Daten.
+  Die Prüfsumme rechnet der Server mit dem geheimen Schlüssel `PEPPER` (Cloudflare-Secret, Sicherung im Schlüsselbund des Macs)
+  in den Speicher-Schlüssel um – ohne ihn sind Datenbank und öffentliche Kennungen der Bestenliste wertlos zum Raten. **`PEPPER` nie ändern oder löschen**, sonst sind alle Codes weg.
 - Server: Cloudflare Worker `jukebox-sync` mit D1-Datenbank, Quelltext in `Spiele-Hub/worker/`
   (`npx wrangler deploy` im Ordner `worker`). Unbenutzte Codes nach 6 Monaten weg, nie benutzte nach 14 Tagen,
   höchstens 3 neue Codes pro Anschluss und Tag.
