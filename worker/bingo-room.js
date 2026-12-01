@@ -22,6 +22,7 @@
 //   w { u: [[pfad, wert], …] }   geänderte Teile (Pfad relativ zur Lobby; '' = ganze Lobby, null = gelöscht)
 //   "pong" auf "ping" (automatisch, ohne den Raum aufzuwecken)
 //   err { e } kurz vor dem Schließen: full (Lobby voll) · slow (zu viele Nachrichten – still neu verbinden) · blocked (kurz gesperrt)
+//   no { e: 'locked' }: Lobby geschlossen (lock = true) – neue Mitspieler kommen nicht mehr rein, wer schon drin ist schon
 //
 // Bremsen gegen Missbrauch (Bingo teilt sich das Gratis-Kontingent des Workers mit Abgleich und Bestenliste):
 //   höchstens RATE_N Nachrichten in RATE_MS je Verbindung (sonst schließen; STRIKES× in STRIKE_MS → Anschluss BLOCK_MS gesperrt),
@@ -89,8 +90,9 @@ function validPlayer(p) {
 }
 function validDoc(d, host) {
   if (d == null) return true;
-  if (!isObj(d) || !only(d, ['host', 'created', 'act', 'bingo', 'match', 'round', 'players'])) return false;
+  if (!isObj(d) || !only(d, ['host', 'created', 'act', 'bingo', 'match', 'round', 'players', 'lock'])) return false;
   if (d.host !== host) return false;
+  if (d.lock != null && typeof d.lock !== 'boolean') return false;   // lock: Spielleiter hat die Lobby geschlossen (keine neuen Mitspieler)
   for (const k of ['created', 'act']) if (d[k] != null && !isNum(d[k])) return false;
   if (d.bingo != null && !validBingo(d.bingo)) return false;
   for (const k of ['round', 'match']) if (d[k] != null && !validLoose(d[k])) return false;
@@ -286,6 +288,7 @@ export class BingoRoom {
     if (nach != null && JSON.stringify(nach).length > MAX_DOC) return 'size';
     // Neuer Spieler (nicht der Spielleiter): höchstens JOINS_PER_MIN je Anschluss und Minute (ganze Party im selben WLAN geht)
     if (uid !== vor.host && !vor.players?.[uid] && nach?.players?.[uid]) {
+      if (vor.lock) return 'locked';   // geschlossen: nur wer schon drin ist, darf (wieder) mitspielen
       const t = (this.joinTimes.get(ip) || []).filter(x => now - x < 60e3);
       if (t.length >= JOINS_PER_MIN) return 'many';
       this.joinTimes.set(ip, t.concat(now));
