@@ -23,8 +23,9 @@ const BOTS = [['DJ Vinyl', '🎧'], ['Kassettenkind', '📼'], ['Bassline', '�
 const SPARE = ['🎷', '🎺', '🪕', '🎻', '📻'];
 const DECS = [1950, 1960, 1970, 1980, 1990, 2000, 2010, 2020];
 // alle Gründe aus Encore.reasons (fehlte einer, würde ein richtiger Zug mit diesem Grund als falsch gewertet – z. B. „Gleiches Land“)
-const REASONS = new Set(['dec', 'genre', 'artist', 'land', 'word', 'act', 'wild', 'any']);
+const REASONS = new Set(['dec', 'genre', 'artist', 'land', 'word', 'act', 'wild', 'any', 'auto']);
 const LEVELS = new Set(['easy', 'normal', 'hard']);
+const SILENT_MS = 75_000;        // verbunden, aber so lange kein Lebenszeichen (gesperrtes Handy, Tab im Hintergrund) → gilt als weg
 const AWAY_MS = 30_000;          // so lange wird auf jemanden ohne Verbindung gewartet, dann zieht ein Computer-Gegner für ihn
 const GRACE = 2500;              // so lange hat man nach dem Ablegen der vorletzten Karte Zeit für „Zugabe!“
 const IDLE = 6 * 3600e3;         // Raum ohne Bewegung → gelöscht
@@ -58,7 +59,7 @@ export class EncoreRoom {
     if (url.pathname === '/init') {
       if (await this.load()) return new Response('taken', { status: 409 });
       const { code } = await request.json();
-      this.room = { code, created: Date.now(), touched: Date.now(), phase: 'lobby', seats: [], host: 0, opt: { level: 'normal', rules: {} }, match: null, G: null, timers: [], nextMove: 0 };
+      this.room = { code, created: Date.now(), touched: Date.now(), phase: 'lobby', seats: [], host: 0, opt: { level: 'easy', rules: {} }, match: null, G: null, timers: [], nextMove: 0 };
       await this.commit();
       return new Response('ok');
     }
@@ -79,6 +80,7 @@ export class EncoreRoom {
     if (!m || typeof m !== 'object') return;
     const R = await this.load();
     if (!R) { this.send(ws, { t: 'err', e: 'gone' }); try { ws.close(1000, 'gone'); } catch {} return; }
+    { const a = ws.deserializeAttachment(); if (a) ws.serializeAttachment({ ...a, seen: Date.now() }); }   // Lebenszeichen (auch ping)
     if (m.t === 'ping') return this.send(ws, { t: 'pong' });
     if (m.t === 'hello') { try { this.hello(ws, m); } catch (e) { console.error('encore hello', e); this.room = undefined; return; } return this.commit(); }
     const att = ws.deserializeAttachment(), seat = att && R.seats[att.pid];
@@ -119,7 +121,7 @@ export class EncoreRoom {
       if (!R.seats.some((s, i) => i !== pid && !s.bot)) R.host = pid;
     }
     const s = R.seats[pid];
-    ws.serializeAttachment({ pid, token: s.token });
+    ws.serializeAttachment({ pid, token: s.token, seen: Date.now() });
     this.send(ws, { t: 'welcome', token: s.token, me: pid, code: R.code });
     this.hostCheck();
     if (R.phase === 'lobby') this.broadcastState();
@@ -155,14 +157,14 @@ export class EncoreRoom {
         this.removeSeat(i);
       } else if (m.t === 'start') {
         if (R.seats.length < 2) return this.send(ws, { t: 'err', e: 'few' });
-        return this.startMatch();
+        return this.once(() => this.startMatch());
       } else return;
       return this.broadcastState();
     }
     const G = R.G; if (!G) return;
     if (G.winner != null) {
       if (!isHost) return;
-      if (m.t === 'next') { if (R.match.over) { R.match = { round: 0, totals: R.seats.map(() => 0) }; } return this.newRound(); }
+      if (m.t === 'next') return this.once(() => { if (R.match.over) { R.match = { round: 0, totals: R.seats.map(() => 0) }; } return this.newRound(); });
       if (m.t === 'lobby') {
         R.phase = 'lobby'; R.G = null; R.match = null;
         for (let i = R.seats.length - 1; i >= 0; i--) if (R.seats[i].left) this.removeSeat(i);   // Ausgetretene verlassen auch die Lobby
@@ -179,10 +181,17 @@ export class EncoreRoom {
     }
     if (G.turn !== pid) return;
     if (m.t === 'play') {
-      const r = this.playMove(pid, +m.id, REASONS.has(m.reason) ? m.reason : null, DECS.includes(+m.wish) ? +m.wish : undefined);
+      const r = this.playMove(pid, +m.id, 'auto', DECS.includes(+m.wish) ? +m.wish : undefined);   // es zählt jeder Grund, der stimmt (der Server prüft)
       if (r.invalid) this.send(ws, { t: 'err', e: 'nope', id: +m.id });
     } else if (m.t === 'draw') this.drawMove(pid);
-    else if (m.t === 'pass') { if (G.drewThisTurn || G.extra) { Encore.pass(G, pid); this.emit({ k: 'pass', pid }); } }
+    else if (m.t === 'pass') { if (G.drewThisTurn || G.extra) { G.players[pid].pre = false; Encore.pass(G, pid); this.emit({ k: 'pass', pid }); } }
+  }
+
+  /** Start/nächste Runde nur einmal: beim Laden der Karten (fetch) kämen sonst doppelte Taps durch → Runde +2 */
+  async once(fn) {
+    if (this.starting) return;
+    this.starting = true;
+    try { return await fn(); } finally { this.starting = false; }
   }
 
   removeSeat(i) {
@@ -264,6 +273,7 @@ export class EncoreRoom {
   drawMove(pid) {
     const G = this.room.G, pend = G.pendingDraw, skip = G.pendingSkip, extra = G.extra;
     if (!pend && !skip && !extra && G.drewThisTurn) return;
+    G.players[pid].pre = false;   // vorab gerufene „Zugabe!“ gilt nur für den Zug, in dem man ablegt
     const d = Encore.draw(G, pid);
     this.emit({ k: 'draw', pid, cards: d, pend, skip, extra });
     if (G.winner != null) this.roundEnd();
@@ -298,7 +308,15 @@ export class EncoreRoom {
     if (by >= 0) this.catchMove(by, victim);
   }
 
-  botControlled(pid) { const s = this.room.seats[pid]; return !!s && (s.bot || s.left || (!s.on && Date.now() - s.off >= AWAY_MS)); }
+  botControlled(pid) {
+    const s = this.room.seats[pid]; if (!s) return false;
+    if (s.bot || s.left) return true;
+    if (!s.on) return Date.now() - s.off >= AWAY_MS;
+    const seen = this.seenOf(pid);   // verbunden, aber lange still (Verbindung hängt) → wie weg
+    return !!seen && Date.now() - seen >= SILENT_MS;
+  }
+  /** letztes Lebenszeichen eines Spielers (über alle seine Verbindungen) – 0 = unbekannt */
+  seenOf(pid) { return Math.max(0, ...this.sockets(pid).map(ws => ws.deserializeAttachment()?.seen || 0)); }
   catchable(p) {
     if (p.hand.length !== 1 || p.called) return false;
     return this.botControlled(p.id) ? !!p.forgot : !!p.oneAt && Date.now() - p.oneAt >= GRACE;
@@ -314,9 +332,18 @@ export class EncoreRoom {
       me: pid, level: G.level, rules: G.rules, turn: G.turn, dir: G.dir, pendingDraw: G.pendingDraw, pendingSkip: G.pendingSkip, wish: G.wish, open: G.open,
       extra: G.extra, drewThisTurn: G.drewThisTurn, lastDrawn: G.lastDrawn ?? null, winner: G.winner, roundPoints: G.roundPoints || 0, dry: !!G.dry, drawN: G.draw.length, moves: G.log.length,
       pile: G.pile.slice(Math.max(0, Math.min(lastSong, G.pile.length - 3))), seen: G.seen[pid] || {}, right: { r: mine.filter(l => l.ok).length, n: mine.length },
-      players: G.players.map(p => ({ id: p.id, name: p.name, emoji: p.emoji, bot: p.bot, called: p.called, hand: p.id === pid ? p.hand : p.hand.length,
+      players: G.players.map(p => ({ id: p.id, name: p.name, emoji: p.emoji, bot: p.bot, called: p.called, hand: p.id === pid ? p.hand.map(c => this.hide(pid, c)) : p.hand.length,
         catchable: this.catchable(p), away: !R.seats[p.id].bot && this.botControlled(p.id) })),
     };
+  }
+  /** Was man auf einer eigenen verdeckten Karte nicht sieht, bekommt das Handy auch nicht (sonst könnte man nachsehen):
+   *  „Normal“ Jahr und Land, „Schwer“ dazu das Genre – bis die Karte einmal aufgedeckt wurde */
+  hide(pid, c) {
+    const G = this.room.G;
+    if (!c || c.k !== 'song' || G.level === 'easy' || G.seen[pid]?.[c.id]) return c;
+    const { y, dec, u, l, ...rest } = c;
+    if (G.level === 'hard') delete rest.g;
+    return rest;
   }
   stateFor(pid) {
     const R = this.room;
@@ -342,6 +369,7 @@ export class EncoreRoom {
     this.broadcast(pid => {
       const e = { ...ev };
       if (own !== pid) { if (e.cards) e.cards = e.cards.length; if (e.penalty) e.penalty = e.penalty.length; }
+      else { if (Array.isArray(e.cards)) e.cards = e.cards.map(c => this.hide(pid, c)); if (Array.isArray(e.penalty)) e.penalty = e.penalty.map(c => this.hide(pid, c)); }
       return { t: 'ev', ev: e, view: this.viewFor(pid), match: R.match };
     });
     // Zeit, die die Handys zum Zeigen brauchen, plus kurzes „Überlegen“ des nächsten Computer-Gegners
@@ -357,6 +385,7 @@ export class EncoreRoom {
       const G = R.G, pid = G.turn, s = R.seats[pid];
       if (s.bot || s.left) T.push({ k: 'move', at: Math.max(now, R.nextMove || 0) });
       else if (!s.on) T.push({ k: 'move', at: Math.max(now, R.nextMove || 0, s.off + AWAY_MS) });
+      else { const seen = this.seenOf(pid); if (seen) T.push({ k: 'move', at: Math.max(now, R.nextMove || 0, seen + SILENT_MS + 50) }); }   // still geworden? (sonst neu geplant)
       for (const p of G.players) {
         if (!p.oneAt || this.botControlled(p.id) || p.called || p.hand.length !== 1) continue;
         if (now < p.oneAt + GRACE) T.push({ k: 'tick', at: p.oneAt + GRACE });
