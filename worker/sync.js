@@ -53,7 +53,7 @@ const day = () => new Date().toISOString().slice(0, 10);
 
 /* ---------- Bestenliste ---------- */
 const LB_GAMES = {                           // gültige Punkte je Spiel (Plausibilität – mehr geht im Spiel nicht)
-  'needle-drop': v => v >= 0 && v <= 3000 && v % 100 === 0,   // 5 Songs × höchstens 600
+  'needle-drop': v => v >= 0 && v <= 3000 && v % 50 === 0,    // 5 Songs × höchstens 600; Tipps (−50/100/150) und „nur Interpret“ (½) → Vielfache von 50
   'gold-record': v => v >= 0 && v <= 15,                      // erreichte Stufe
   'hit-or-miss': v => v >= 0 && v <= 8000 && v % 10 === 0,   // Punkte in 60 s: höchstens ~200 Karten × 40
 };
@@ -70,6 +70,8 @@ const LB_HIGH = {
 // Serien der Tages-Challenge: aktuelle Serie in Tagen. Sie kann auch sinken (verpasster Tag), darum immer übernommen.
 // Gezeigt wird sie nur, wenn sie zuletzt gestern oder heute gemeldet wurde – sonst ist sie wahrscheinlich gerissen.
 const LB_STREAK = { 'needle-drop': true, 'gold-record': true, 'hit-or-miss': true };
+// nur eigene Einträge (sonst gälten „constructor“, „toString“ … als Spiel und brächten den Server zum Absturz)
+const own = (o, k) => typeof k === 'string' && Object.hasOwn(o, k) ? o[k] : undefined;
 const STREAK_MAX = 3650;
 const LB_TOP = 25;
 const LB_REPORTS = 3;                        // so viele Meldungen (verschiedene Melder) blenden einen Namen aus
@@ -185,7 +187,7 @@ async function leaderboard(action, body, env, json, request) {
   if (action === 'high') {
     if (!await player()) return json({ error: 'not joined' }, 403);
     const list = (Array.isArray(body.scores) ? body.scores : []).slice(0, 40)   // alle Highscore-Kategorien aller Spiele (derzeit 17)
-      .filter(x => x && LB_HIGH[x.game] && typeof x.cat === 'string' && LB_HIGH[x.game].cat.test(x.cat) && Number.isInteger(x.score) && LB_HIGH[x.game].ok(x.score));
+      .filter(x => x && own(LB_HIGH, x.game) && typeof x.cat === 'string' && own(LB_HIGH, x.game).cat.test(x.cat) && Number.isInteger(x.score) && own(LB_HIGH, x.game).ok(x.score));
     // Nur höher wird übernommen; der Zeitpunkt zählt bei Gleichstand (wer den Wert zuerst hatte, steht vorne)
     if (list.length) await env.DB.batch(list.map(x => env.DB.prepare(
       'INSERT INTO lb_high (id, game, cat, score, at) VALUES (?, ?, ?, ?, ?) ON CONFLICT(id, game, cat) DO UPDATE SET score = excluded.score, at = excluded.at WHERE excluded.score > lb_high.score')
@@ -196,7 +198,7 @@ async function leaderboard(action, body, env, json, request) {
     if (!await player()) return json({ error: 'not joined' }, 403);
     const days = [berlinDay(-1), berlinDay(), berlinDay(1)];      // gestern bis morgen (andere Zeitzonen, spät am Abend gespielt)
     const list = (Array.isArray(body.scores) ? body.scores : []).slice(0, 6)
-      .filter(x => x && LB_GAMES[x.game] && days.includes(x.day) && Number.isInteger(x.score) && LB_GAMES[x.game](x.score));
+      .filter(x => x && own(LB_GAMES, x.game) && days.includes(x.day) && Number.isInteger(x.score) && own(LB_GAMES, x.game)(x.score));
     if (list.length) await env.DB.batch(list.map(x =>
       env.DB.prepare('INSERT INTO lb_score (id, game, day, score, at) VALUES (?, ?, ?, ?, ?) ON CONFLICT(id, game, day) DO NOTHING').bind(id, x.game, x.day, x.score, Date.now())));
     return json({ ok: true, saved: list.length });
@@ -204,7 +206,7 @@ async function leaderboard(action, body, env, json, request) {
   if (action === 'streak') {
     if (!await player()) return json({ error: 'not joined' }, 403);
     const list = (Array.isArray(body.scores) ? body.scores : []).slice(0, 4)
-      .filter(x => x && LB_STREAK[x.game] && Number.isInteger(x.score) && x.score >= 0 && x.score <= STREAK_MAX);
+      .filter(x => x && own(LB_STREAK, x.game) && Number.isInteger(x.score) && x.score >= 0 && x.score <= STREAK_MAX);
     // at = seit wann die Serie diesen Wert hat (bei Gleichstand steht vorne, wer ihn zuerst erreicht hat)
     if (list.length) await env.DB.batch(list.map(x => env.DB.prepare(
       'INSERT INTO lb_streak (id, game, streak, day, at) VALUES (?1, ?2, ?3, ?4, ?5) ON CONFLICT(id, game) DO UPDATE SET day = ?4,'
@@ -212,14 +214,14 @@ async function leaderboard(action, body, env, json, request) {
     return json({ ok: true, saved: list.length });
   }
   if (action === 'list' && body.kind === 'streak') {
-    if (!LB_STREAK[body.game]) return json({ error: 'game' }, 400);
+    if (!own(LB_STREAK, body.game)) return json({ error: 'game' }, 400);
     const { results } = await env.DB.prepare('WITH r AS (SELECT s.id, p.name, p.emoji, p.pid, s.streak AS score, s.at, ' + REP + ' FROM lb_streak s JOIN lb_player p ON p.id = s.id'
       + ' WHERE s.game = ?1 AND s.day >= ?2 AND s.streak > 0)'
       + ' SELECT id, name, emoji, pid, score, at, rep, RANK() OVER (ORDER BY score DESC) AS rank FROM r ORDER BY score DESC, at ASC').bind(body.game, berlinDay(-1)).all();
     return out(results, () => ({}));
   }
   if (action === 'list' && body.kind === 'high') {
-    const H = LB_HIGH[body.game];
+    const H = own(LB_HIGH, body.game);
     // cat 'best' (nur wo H.best): je Spieler sein höchster Wert über alle Kategorien – mit der Kategorie, in der er ihn geholt hat
     const best = !!H?.best && body.cat === 'best';
     if (!H || typeof body.cat !== 'string' || !(best || H.cat.test(body.cat))) return json({ error: 'game' }, 400);
@@ -232,7 +234,7 @@ async function leaderboard(action, body, env, json, request) {
     return out(results, x => (x.cat ? { cat: x.cat } : {}));
   }
   if (action === 'list') {
-    const game = LB_GAMES[body.game] ? body.game : null;
+    const game = own(LB_GAMES, body.game) ? body.game : null;
     if (!game) return json({ error: 'game' }, 400);
     const week = body.range === 'week', from = week ? weekStart() : berlinDay(), to = berlinDay();
     // Je Spieler: Punkte (heute bzw. Summe der Woche); bei Gleichstand steht vorne, wer früher fertig war
@@ -567,12 +569,13 @@ export default {
       if (await env.DB.prepare('SELECT 1 FROM sync WHERE id = ?').bind(to).first()) return json({ error: 'exists' }, 409);
       // alles in einem Schritt: neuer Stand, alter weg, Bestenliste und Meldungen umschreiben, alte Passkeys löschen
       await env.DB.batch([
-        env.DB.prepare('INSERT INTO sync (id, rev, data, updated) VALUES (?, 1, ?, ?)').bind(to, data, Date.now()),
+        // rev 2: ein gewechselter Code ist benutzt – mit rev 1 löschte ihn die Aufräumung nach 14 Tagen als „nie benutzt“
+        env.DB.prepare('INSERT INTO sync (id, rev, data, updated) VALUES (?, 2, ?, ?)').bind(to, data, Date.now()),
         env.DB.prepare('DELETE FROM sync WHERE id = ?').bind(from),
         ...await rekey(env, from, to, false),
         env.DB.prepare('DELETE FROM sync_alias WHERE new = ?').bind(from),   // gewechselter Code: alte Weiterleitungen gelten nicht mehr
       ]);
-      return json({ rev: 1 });
+      return json({ rev: 2 });
     }
     const m = path.match(/^\/sync\/([0-9a-f]{32})$/);
     if (!m) return json({ error: 'not found' }, 404);

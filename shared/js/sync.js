@@ -330,8 +330,9 @@ const Sync = (() => {
     if (got.status === 404) throw new Error('unknown');
     if (got.status !== 200) throw new Error('offline');
     st = { code, rev: 0, dev: newCode().slice(0, 4) + Date.now().toString(36), snap: {}, ts: {}, z: {}, last: 0, joined: true };
-    // Lokale Werte gelten als „alt“, damit beim Profil/Design der Stand vom Code gewinnt (Rekorde werden trotzdem zusammengeführt)
-    for (const k of watchedKeys()) st.ts[k] = 1;
+    // Profil/Design („latest“) gelten als „alt“, damit der Stand vom Code gewinnt. Rekorde und Statistik behalten „jetzt“ –
+    // sonst wären sie älter als jede Löschmarke des Codes und würden auf dem neuen Gerät gelöscht (obwohl nie zurückgesetzt)
+    for (const k of watchedKeys()) st.ts[k] = ruleOf(k) === 'latest' ? 1 : now();
     for (const k of watchedKeys()) { try { st.snap[k] = hash(localStorage.getItem(k)); } catch {} }
     save();
     const ok = await syncNow();
@@ -369,7 +370,8 @@ const Sync = (() => {
     const r = await fetch(API + old.id + '/move', { method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ to: nk.id, data: await seal(doc, nk.key) }), cache: 'no-store' }).catch(() => null);
     if (!r || r.status !== 200) throw new Error('offline');
-    st.code = code; st.rev = 1; st.devs = doc.n; delete st.rm; st.err = ''; save(); emit();
+    const rev = (await r.json().catch(() => ({}))).rev || 1;   // Server legt den neuen Code mit rev 2 an
+    st.code = code; st.rev = rev; st.devs = doc.n; delete st.rm; st.err = ''; save(); emit();
     dispatchEvent(new CustomEvent('jukebox-sync', { detail: { changed: [] } }));
     return code;
   }
