@@ -120,12 +120,16 @@ const BAD_ANY = ['hitler', 'siegheil', 'fick', 'fotze', 'hurensohn', 'wichser', 
 const BAD_WORD = ['nazi', 'hure', 'schlampe', 'spast', 'neger', 'cunt', 'bitch', 'whore', 'retard', 'penis', 'vagina', 'porn', 'porno'];
 const ENDINGS = ['', 's', 'e', 'en', 'er', 'in', 'innen', 'i', 'y', 'ie', 'ies', 'es'];
 const LEET = { 0: 'o', 1: 'i', 3: 'e', 4: 'a', 5: 's', 7: 't', 8: 'b', '@': 'a', '$': 's' };
+const CONF = { а: 'a', е: 'e', о: 'o', р: 'p', с: 'c', у: 'y', х: 'x', к: 'k', м: 'm', т: 't', в: 'b', н: 'h', і: 'i', ј: 'j', ѕ: 's', ԁ: 'd', ԛ: 'q', ԝ: 'w',
+  α: 'a', ε: 'e', ο: 'o', ρ: 'p', ι: 'i', υ: 'u', κ: 'k', ν: 'v', τ: 't' };
 function cleanName(n) {
   const s = String(n || '').normalize('NFC').replace(/[\u0000-\u001f\u007f-\u009f​-‏‪-‮⁠-⁯﻿]/g, '').replace(/\s+/g, ' ').trim();
   const len = [...s].length;
   if (len < 2 || len > 24) return null;
   if (/https?:|www\.|\.(de|com|net|org|io)\b/i.test(s)) return null;                       // keine Links
-  const low = s.toLowerCase().replace(/[0134578@$]/g, c => LEET[c]);
+  if (/[\u115f\u1160\u3164\u2800\uffa0]/.test(s) || !/[\p{L}\p{N}\p{Extended_Pictographic}]/u.test(s)) return null;   // nur „unsichtbare“ Zeichen
+  // Prüftext: Breitschrift/Akzente weg (NFKD), ähnlich aussehende kyrillische/griechische Buchstaben → lateinische
+  const low = s.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().replace(/[аеорсухкмтвніјѕԁԛԝαεοριυκντ]/g, c => CONF[c] || c).replace(/[0134578@$]/g, c => LEET[c]);
   const flat = low.replace(/[^a-zäöüß]/g, ''), words = low.split(/[^a-zäöüß]+/).filter(Boolean);
   if (BAD_ANY.some(b => flat.includes(b))) return null;
   if (words.some(w => BAD_WORD.some(b => w.startsWith(b) && ENDINGS.includes(w.slice(b.length))))) return null;
@@ -173,7 +177,10 @@ async function leaderboard(action, body, env, json, request) {
     if (!target) return json({ error: 'unknown' }, 404);
     if (target === id) return json({ error: 'self' }, 400);
     // Melder: sein Code (wenn bei der Bestenliste) – sonst der Anschluss (Prüfsumme, täglich neu). Jeder zählt pro Name einmal.
-    const reporter = await player() ? 'c:' + id : 'i:' + await ipKey(request, env);
+    // Mehrere Codes über denselben Anschluss zählen zusammen nur einmal als Code (danach als Anschluss) – sonst könnte
+    // eine Person mit 3 neuen Codes allein jeden Namen ausblenden
+    const ip = await ipKey(request, env), sameIp = await bump(env, 'rpt|' + ip + '|' + target);
+    const reporter = await player() && sameIp <= 1 ? 'c:' + id : 'i:' + ip;
     const reason = ['insult', 'inappropriate', 'spam', 'other'].includes(body.reason) ? body.reason : 'other';
     await env.DB.prepare('INSERT INTO lb_report (target, reporter, at, reason) VALUES (?, ?, ?, ?) ON CONFLICT(target, reporter) DO UPDATE SET at = excluded.at, reason = excluded.reason').bind(target, reporter, Date.now(), reason).run();   // auch nach Namenswechsel erneut meldbar
     return json({ ok: true });
