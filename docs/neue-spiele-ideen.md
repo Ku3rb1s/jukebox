@@ -188,3 +188,91 @@ Ablauf aus `JUKEBOX.md`:
 - [Harmonies – Musik-Rätsel im Connections-Stil](https://ofzenandcomputing.com/harmonies-answers-today/)
 - [Music Roulette](https://apps.apple.com/app/id1086459730)
 - [SongPop Party](https://apps.apple.com/us/app/songpop-party/id1551639567)
+
+---
+
+## Teil 2: Aufwendigere Spiele nur für die App (nativ, iOS) – Stand 03.12.2026
+
+**Warum nur App?**
+- Apples Werkzeuge können Dinge, die im Browser kaum gehen:
+  - RealityKit/SceneKit (3D)
+  - AVAudioEngine (Ton in Echtzeit verändern)
+  - Accelerate/vDSP (Ton analysieren)
+  - Core Motion (Neigen)
+  - Core Haptics
+  - GameKit (Mitspieler über Game Center)
+- Diese Spiele bekommen **keine Web-Version** – das halbiert den Aufwand.
+
+**Gestaltung:** Auch 3D bleibt ruhig und edel, nach den Gestaltungsregeln in `Jukebox-App/CLAUDE.md`:
+- Glas nur für Bedienung, dunkler Grund, wenige weiche Lichter, kein Effektgewitter.
+- Bewegung mit Sinn: Physik, Tiefe, Licht auf Vinyl.
+
+| # | Idee | Kurz | Technik | Aufwand | Empfehlung |
+|---|---|---|---|---|---|
+| 1 | **Mischpult** | Song erkennen, obwohl er verfremdet läuft: rückwärts, halbes Tempo, nur Bass, wie durchs Telefon, unter Wasser | AVAudioEngine (TimePitch, EQ, Reverb, Rückwärts-Puffer) | **klein–mittel** | ⭐⭐⭐ |
+| 2 | **Scherben** | Cover ist in 3D-Scherben zerlegt, die im Raum schweben; durch Neigen des iPhones fügen sie sich zusammen, dazu läuft der Song | RealityKit + Core Motion | mittel | ⭐⭐⭐ |
+| 3 | **Die Jukebox-Show** | Fernsehshow für den Spieleabend: 3D-Bühne auf iPad/Fernseher (AirPlay), Handys als Buzzer, Runden aus allen Spielen | RealityKit, zweiter Bildschirm, Raum-Server wie Bingo | groß | ⭐⭐⭐ (Party) |
+| 4 | **Plattenkiste** | In einer 3D-Plattenkiste blättern (Physik, Wischen); Aufgaben wie „Zieh die 3 Platten aus 1984“ – beim Antippen läuft der Song | RealityKit + Haptik | mittel–groß | ⭐⭐ |
+| 5 | **Klangbild** | Song zuerst nur als 3D-Landschaft aus seinen Frequenzen sehen (stumm), Ton kommt Stück für Stück dazu | AVAudioFile + vDSP (FFT) + Metal/RealityKit | mittel–groß | ⭐⭐ (besonders) |
+| 6 | **Kopf an Kopf** | 1-gegen-1 über Game Center mit den vorhandenen Fragen, in Echtzeit oder als Runde zum Nachspielen | GameKit (Matchmaking, ohne eigenen Server) | mittel | ⭐⭐ |
+
+### 1. Mischpult (Empfehlung zum Anfangen)
+
+**Spielidee**
+- 10 Songs, jeder kommt verfremdet. Je früher erkannt, desto mehr Punkte.
+- Die Verfremdung wird Schritt für Schritt schwächer, z. B. rückwärts → halbes Tempo → normal, aber nur Bass → normal.
+- Bedient wird über ein schönes Mischpult: Regler im Liquid-Glass-Stil, die sich beim Auflösen bewegen, mit Haptik bei jedem Schritt.
+
+**Technik**
+- Die Hörprobe wird einmal geladen und in AVAudioEngine bearbeitet: AVAudioUnitTimePitch, AVAudioUnitEQ, AVAudioUnitReverb, AVAudioUnitDistortion.
+- Rückwärts: Puffer umdrehen.
+- Daten: die Songlisten von Needle Drop bzw. Gold Record. Antworten über die Suche aus Needle Drop.
+
+**Warum zuerst?**
+- Wenig neue Technik, schnell spielbar.
+- Fühlt sich sofort neu an, und ein Effekt-Ratespiel gibt es bei uns noch nicht.
+- Tages-Challenge ist möglich (mit fester Effekt-Reihenfolge).
+
+**Aufwand:** 2 Sitzungen.
+
+### 2. Scherben
+
+**Spielidee**
+- Das Cover zerfällt in 20–40 Scherben, die in Tiefe gestaffelt schweben.
+- Nur aus einem bestimmten Blickwinkel ergeben sie das Bild. Man neigt das iPhone, bis es passt (Parallaxe).
+- Je schneller erkannt, desto mehr Punkte; der Song läuft leise dazu.
+- Schwer-Modus: Graustufen oder mehr Scherben.
+
+**Technik**
+- RealityKit-Szene; jede Scherbe ist ein Ausschnitt der Cover-Textur.
+- Core-Motion-Lage steuert die Kamera. Haptik, wenn das Bild „einrastet“.
+- Cover gibt es schon (`covers.json`).
+
+**Aufwand:** 2–3 Sitzungen. Läuft auch ohne Ton.
+
+### 3. Die Jukebox-Show
+
+**Spielidee**
+- Ein Abend wie eine Quizshow: Bühne mit Licht, Moderationstexte (Sprachausgabe möglich) und 3–4 Runden.
+- Runden: „Erkennen“, „Älter oder neuer“, „Hit or Miss“ und als Finale die „Goldene Platte“.
+- Das iPad oder der Fernseher (AirPlay) zeigt die Bühne; Mitspieler buzzern am eigenen Handy.
+
+**Technik**
+- RealityKit-Bühne (einfache Formen, Licht, Kamerafahrten).
+- Zweiter Bildschirm über `UIWindowScene` für externe Displays.
+- Buzzer über den vorhandenen Raum-Server (wie Bingo) – Mitspieler auch per Web/App Clip.
+
+**Aufwand:** 4–6 Sitzungen. Großer Spaß-Wert für Spieleabende, passt zu Bingo.
+
+### 4.–6. kurz
+- **Plattenkiste:** Sehr haptisch (Platten kippen mit Physik). Die Aufgaben nutzen Jahr und Genre aus den Daten.
+- **Klangbild:** Technisch spannend und neu, aber schwer gut lesbar zu machen. Vorher als Prototyp testen.
+- **Kopf an Kopf:** Kein eigener Server nötig. Braucht Game-Center-Anmeldung und ist mit dem App-Store-Start verbunden (Game Center funktioniert mit TestFlight nur eingeschränkt).
+
+### Hinweise für alle nativen Spiele
+- **Musikrechte:** Wie überall Deezer-Hörproben – dieselbe offene Frage. Scherben geht auch ohne Ton.
+- **Speicher-Kürzel und Abgleich wie bisher:**
+  - Kürzel z. B. `mx.` (Mischpult), `sh.` (Scherben).
+  - Rekorde in `RULES` von `sync.js` eintragen; die Website gleicht sie mit ab, auch ohne Web-Spiel.
+- **Bestenliste:** Neue Wertungen im Worker und in `leaderboard.js` eintragen; die Website zeigt sie dann auch.
+- **iPad und Querformat mitdenken.** RealityKit läuft ab iOS 17 (Mindestversion der App).
