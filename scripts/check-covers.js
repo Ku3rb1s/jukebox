@@ -142,7 +142,7 @@ async function mbCover(song) {
 }
 
 async function original(song) {
-  const found = await search(song.a, song.t);
+  let found; try { found = await search(song.a, song.t); } catch { return null; }   // Suche gescheitert: Cover bleibt, nächstes Mal neu
   const ids = [...new Set(found.filter(x => x.al && sameArtist(x.a, song.a) && sameTitle(x.t, song.t) && !BAD_VERSION.test(x.t) && !BAD_VERSION.test(x.at)).map(x => x.al))].slice(0, 8);
   const albums = [];
   // Nur sichere Fälle: Album aus der Zeit des Songs, oder die Single selbst (gleicher Titel). Spätere Boxen, Live-Alben

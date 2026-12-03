@@ -39,14 +39,18 @@ function run(dir, script, ...a) {
   return true;
 }
 const exists = f => fs.existsSync(f);
+const DRY = path.join(HUB, 'scripts', '.cache', 'update-dryrun.json');   // Prüfsummen der Datendateien nach einem Probelauf
+const hashOf = (k, f) => { try { return git(G[k], 'hash-object', '--', f); } catch { return ''; } };
 const readJson = f => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return null; } };
 /** Darf ein Spiel angefasst werden? Nein, wenn dort fremde Änderungen an den Daten offen sind. */
 function clean(key) {
   if (!exists(G[key])) { log(`– ${key}: Ordner fehlt, übersprungen`); return false; }
   try { git(G[key], 'pull', '--rebase', '--autostash', '-q'); } catch (e) { log(`⚠️  ${key}: git pull ging nicht – übersprungen`); return false; }
-  // eigene Songdaten aus einem Probelauf (ohne --commit) zählen nicht als fremd – sonst ginge „erst prüfen, dann --commit“ nie
-  const own = new Set((DATA[key] || []).map(f => 'data/' + f));
-  const dirty = git(G[key], 'status', '--porcelain', '--', 'data').split('\n').filter(Boolean).filter(l => !(COMMIT && own.has(l.slice(3))));
+  // Songdaten aus dem eigenen Probelauf (ohne --commit) zählen nicht als fremd – aber nur, wenn sie seitdem unverändert sind
+  // (Prüfsumme gemerkt), sonst gingen Änderungen anderer Sitzungen mit hinein
+  const mine = (readJson(DRY) || {})[key] || {};
+  const dirty = git(G[key], 'status', '--porcelain', '--', 'data').split('\n').filter(Boolean)
+    .filter(l => { const f = l.slice(3); return !(COMMIT && mine[f] && mine[f] === hashOf(key, f)); });
   if (dirty.length) { log(`⚠️  ${key}: offene Änderungen in data/ (${dirty.length}) – übersprungen, damit nichts Fremdes vermischt wird`); return false; }
   return true;
 }
@@ -134,4 +138,13 @@ if (COMMIT) {
       log(`✓ ${r.name}: eingecheckt und hochgeladen`);
     } catch (e) { log(`⚠️  ${r.name}: Hochladen ging nicht – ${e.message.split('\n')[0]}`); process.exitCode = 1; }
   }
-} else if (Object.values(result).some(r => r.changed)) log('\nNichts hochgeladen. Prüfen, dann mit --commit erneut starten (geht schnell, alles ist zwischengespeichert).');
+} else if (Object.values(result).some(r => r.changed)) {
+  // Probelauf: Stand der eigenen Datendateien merken – der echte Lauf (--commit) übernimmt genau diese
+  const dry = {};
+  for (const [k, r] of Object.entries(result)) if (r.changed) {
+    dry[k] = {};
+    for (const f of DATA[k].map(f => 'data/' + f)) if (exists(path.join(G[k], f))) dry[k][f] = hashOf(k, f);
+  }
+  try { fs.mkdirSync(path.dirname(DRY), { recursive: true }); fs.writeFileSync(DRY, JSON.stringify(dry)); } catch {}
+  log('\nNichts hochgeladen. Prüfen, dann mit --commit erneut starten (geht schnell, alles ist zwischengespeichert).');
+}

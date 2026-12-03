@@ -23,10 +23,11 @@
       return true;
     } catch { return false; }
   };
-  let b; try { b = bytes(); } catch { return; }                           // beschädigter Link: einfach ohne Umzug weiter
+  let b; try { b = bytes(); } catch { back(); return; }                   // beschädigter Link: ohne Umzug weiter (#… zurück)
   if (m[1] === 'u') { take(new TextDecoder().decode(b)); return; }        // unkomprimiert: sofort, kein Neuladen nötig
   // komprimiert: Entpacken geht nur asynchron – danach neu laden, damit das Spiel mit dem übernommenen Stand startet
+  if (typeof DecompressionStream === 'undefined') { back(); return; }     // ältere Browser: ohne Umzug, aber mit #…
   self.UMZUG = new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).text()
-    .then(t => { back(); if (take(t)) location.reload(); })
+    .then(t => { back(); if (take(t)) location.reload(); else dispatchEvent(new HashChangeEvent('hashchange')); })   // ohne Neuladen: #… trotzdem auswerten
     .catch(() => back());
 })();

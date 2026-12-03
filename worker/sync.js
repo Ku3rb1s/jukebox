@@ -127,7 +127,7 @@ function cleanName(n) {
   const len = [...s].length;
   if (len < 2 || len > 24) return null;
   if (/https?:|www\.|\.(de|com|net|org|io)\b/i.test(s)) return null;                       // keine Links
-  if (/[\u115f\u1160\u3164\u2800\uffa0]/.test(s) || !/[\p{L}\p{N}\p{Extended_Pictographic}]/u.test(s)) return null;   // nur „unsichtbare“ Zeichen
+  if (/[\u115f\u1160\u3164\u2800\uffa0]/.test(s)) return null;   // „unsichtbare“ Füllzeichen (Namen aus Symbolen wie ♪♪ bleiben erlaubt)
   // Prüftext: Breitschrift/Akzente weg (NFKD), ähnlich aussehende kyrillische/griechische Buchstaben → lateinische
   const low = s.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().replace(/[аеорсухкмтвніјѕԁԛԝαεοριυκντ]/g, c => CONF[c] || c).replace(/[0134578@$]/g, c => LEET[c]);
   const flat = low.replace(/[^a-zäöüß]/g, ''), words = low.split(/[^a-zäöüß]+/).filter(Boolean);
@@ -179,8 +179,11 @@ async function leaderboard(action, body, env, json, request) {
     // Melder: sein Code (wenn bei der Bestenliste) – sonst der Anschluss (Prüfsumme, täglich neu). Jeder zählt pro Name einmal.
     // Mehrere Codes über denselben Anschluss zählen zusammen nur einmal als Code (danach als Anschluss) – sonst könnte
     // eine Person mit 3 neuen Codes allein jeden Namen ausblenden
-    const ip = await ipKey(request, env), sameIp = await bump(env, 'rpt|' + ip + '|' + target);
-    const reporter = await player() && sameIp <= 1 ? 'c:' + id : 'i:' + ip;
+    const ip = await ipKey(request, env), isPlayer = await player();
+    // hat dieser Code den Namen schon gemeldet, bleibt es seine eine Meldung (erneut melden zählt nicht doppelt)
+    const mine = isPlayer && await env.DB.prepare('SELECT 1 FROM lb_report WHERE target = ? AND reporter = ?').bind(target, 'c:' + id).first();
+    const sameIp = mine ? 1 : await bump(env, 'rpt|' + ip + '|' + target);
+    const reporter = isPlayer && sameIp <= 1 ? 'c:' + id : 'i:' + ip;
     const reason = ['insult', 'inappropriate', 'spam', 'other'].includes(body.reason) ? body.reason : 'other';
     await env.DB.prepare('INSERT INTO lb_report (target, reporter, at, reason) VALUES (?, ?, ?, ?) ON CONFLICT(target, reporter) DO UPDATE SET at = excluded.at, reason = excluded.reason').bind(target, reporter, Date.now(), reason).run();   // auch nach Namenswechsel erneut meldbar
     return json({ ok: true });
