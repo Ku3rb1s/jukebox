@@ -419,8 +419,9 @@ async function passkey(action, body, env, json, origin, request) {
     const res = await env.DB.prepare('INSERT INTO passkey (cred, id, public_key, alg, wrapped, label, created, used) VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(cred) DO NOTHING')
       .bind(cred, id, publicKey, alg, wrapped, label, now, now).run();
     if (res.meta.changes !== 1) return json({ error: 'exists' }, 409);
-    // Ältere unfertige Einträge dieses Codes weg: der Passwortmanager hat sie durch den neuen ersetzt (gleiche Nutzerkennung je Code)
-    await env.DB.prepare("DELETE FROM passkey WHERE id = ? AND wrapped = '' AND cred != ?").bind(id, cred).run();
+    // Ältere unfertige Einträge dieses Codes vom selben Gerät/Passwortmanager (gleiche Bezeichnung) weg – der hat sie ersetzt.
+    // Unfertige anderer Geräte bleiben (dort fehlt nur noch „Jetzt bestätigen“), sonst räumt sie die Nacht-Aufräumung nach 30 Tagen.
+    await env.DB.prepare("DELETE FROM passkey WHERE id = ? AND wrapped = '' AND cred != ? AND label = ?").bind(id, cred, label).run();
     return json({ ok: true, pending: !wrapped });
   }
   if (action === 'complete') {
@@ -514,7 +515,14 @@ async function bingo(path, request, env, json, origin) {
 }
 
 export default {
+  // Unerwarteter Fehler (z. B. Datenbank): trotzdem mit CORS antworten – sonst sieht der Browser nur „offline“ und versucht es endlos
   async fetch(request, env) {
+    try { return await this.handle(request, env); } catch (e) {
+      const origin = request.headers.get('Origin') || '';
+      return new Response(JSON.stringify({ error: 'server' }), { status: 500, headers: { 'Access-Control-Allow-Origin': ALLOWED.includes(origin) || devOrigin(origin, env) ? origin : ALLOWED[0], 'Vary': 'Origin', 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
+    }
+  },
+  async handle(request, env) {
     const origin = request.headers.get('Origin') || '';
     const cors = {
       'Access-Control-Allow-Origin': ALLOWED.includes(origin) || devOrigin(origin, env) ? origin : ALLOWED[0],
