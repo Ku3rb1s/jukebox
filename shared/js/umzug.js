@@ -11,7 +11,9 @@
   try { fresh = localStorage.length === 0; } catch { return; }
   // Adresse sofort aufräumen (die Daten gehören nicht in Verlauf oder Lesezeichen), ursprüngliches #… wiederherstellen
   const hash = m[3] ? '#' + decodeURIComponent(m[3]) : '';
-  history.replaceState(history.state, '', location.pathname + location.search + hash);
+  const back = () => history.replaceState(history.state, '', location.pathname + location.search + hash);
+  // komprimiert: das #… erst kurz vor dem Neuladen zurück – sonst verbraucht die Seite es schon im ersten Durchlauf (QR-Code-Link ginge verloren)
+  if (m[1] === 'u') back(); else history.replaceState(history.state, '', location.pathname + location.search);
   const bytes = () => { const s = atob(m[2].replace(/-/g, '+').replace(/_/g, '/')); const b = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) b[i] = s.charCodeAt(i); return b; };
   const take = json => {
     try {
@@ -25,6 +27,6 @@
   if (m[1] === 'u') { take(new TextDecoder().decode(b)); return; }        // unkomprimiert: sofort, kein Neuladen nötig
   // komprimiert: Entpacken geht nur asynchron – danach neu laden, damit das Spiel mit dem übernommenen Stand startet
   self.UMZUG = new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).text()
-    .then(t => { if (take(t)) location.reload(); })
-    .catch(() => {});
+    .then(t => { back(); if (take(t)) location.reload(); })
+    .catch(() => back());
 })();

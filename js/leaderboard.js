@@ -337,8 +337,8 @@ const Board = (() => {
       sel.view = view; sel[view] = game;
       if (view === 'high' && game === 'needle-drop' && cat) {
         const [c, d] = cat.split('.'), o = Object.fromEntries(HIGH[game].opts);
-        if (o.ndcat[c]) sel.ndcat = c;   // auch 'best'
-        if (o.diff[d]) sel.diff[game] = d;
+        if (Object.hasOwn(o.ndcat, c)) sel.ndcat = c;   // auch 'best' (hasOwn: kein „constructor“ o. ä. aus dem Link)
+        if (Object.hasOwn(o.diff, d)) sel.diff[game] = d;
       }
       keep(); data = null;
     }

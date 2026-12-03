@@ -3,6 +3,7 @@
   name: 'English',
   flag: '🇬🇧',
   dict: {
+    "60 Sekunden": "60 seconds",
     "Dieser Code gilt nicht mehr – gelöscht oder gewechselt": "This code is no longer valid – deleted or changed",
     "Code wechseln": "Change code",
     "Neuer Code, der alte gilt nicht mehr – andere Geräte werden getrennt": "New code, the old one stops working – other devices are disconnected",

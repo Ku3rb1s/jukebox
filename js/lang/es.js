@@ -3,6 +3,7 @@
   name: 'Español',
   flag: '🇪🇸',
   dict: {
+    "60 Sekunden": "60 segundos",
     "Dieser Code gilt nicht mehr – gelöscht oder gewechselt": "Este código ya no es válido: se borró o se cambió",
     "Code wechseln": "Cambiar código",
     "Neuer Code, der alte gilt nicht mehr – andere Geräte werden getrennt": "Código nuevo, el antiguo deja de valer: los demás dispositivos se desconectan",

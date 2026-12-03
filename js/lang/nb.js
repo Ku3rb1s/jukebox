@@ -3,6 +3,7 @@
   name: 'Norsk',
   flag: '🇳🇴',
   dict: {
+    "60 Sekunden": "60 sekunder",
     "Dieser Code gilt nicht mehr – gelöscht oder gewechselt": "Denne koden gjelder ikke lenger – slettet eller byttet",
     "Code wechseln": "Bytt kode",
     "Neuer Code, der alte gilt nicht mehr – andere Geräte werden getrennt": "Ny kode, den gamle slutter å gjelde – andre enheter kobles fra",

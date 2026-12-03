@@ -3,6 +3,7 @@
   name: 'Français',
   flag: '🇫🇷',
   dict: {
+    "60 Sekunden": "60 secondes",
     "Dieser Code gilt nicht mehr – gelöscht oder gewechselt": "Ce code n’est plus valable – supprimé ou changé",
     "Code wechseln": "Changer de code",
     "Neuer Code, der alte gilt nicht mehr – andere Geräte werden getrennt": "Nouveau code, l’ancien ne fonctionne plus – les autres appareils sont déconnectés",

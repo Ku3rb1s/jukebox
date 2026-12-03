@@ -12,6 +12,11 @@ const SCOPE = new URL(self.registration.scope).pathname;
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', e => e.waitUntil((async () => {
   for (const k of await caches.keys()) if (k.startsWith(PREFIX) && k !== CACHE) await caches.delete(k);
+  // Tagesdateien (data/daily/JJJJ-MM-TT.json) älter als 30 Tage weg – sonst wächst der Speicher jeden Tag um eine Datei
+  try {
+    const c = await caches.open(CACHE), old = new Date(Date.now() - 30 * 864e5).toISOString().slice(0, 10);
+    for (const req of await c.keys()) { const d = /\/data\/daily\/(\d{4}-\d{2}-\d{2})\.json/.exec(req.url)?.[1]; if (d && d < old) await c.delete(req); }
+  } catch {}
   await self.clients.claim();
 })()));
 
