@@ -259,7 +259,7 @@ function renderSync() {
         <div class="cell sync-join"><span class="cell-ic" style="background:#0ea5e9">${ICON('key')}</span>
           <input id="syncInput" class="bare" placeholder="${tx('Code eingeben')}" aria-label="${tx('Code eingeben')}" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="16" enterkeyhint="go" value="${esc(syncPending)}">
           <button class="sync-go" id="syncJoin">${tx('Verbinden')}</button></div></div>`;
-    syncMsg = '';
+    if ($('#syncSheet')?.open) syncMsg = '';   // Meldung erst verbrauchen, wenn das Fenster sie gezeigt hat
     $('#syncNew').onclick = async () => {
       $('#syncNew').disabled = true; syncMsg = '';
       try { await Sync.create(); syncMsg = Passkey.ok ? tx('Dein Code ist fertig. Sichere ihn am besten mit einem Passkey – dann meldest du dich auf neuen Geräten einfach mit Face ID oder Fingerabdruck an.') : tx('Dein Code ist fertig. Sichere ihn jetzt, z. B. als Bild – ohne ihn kommst du auf einem neuen Gerät nicht mehr an deine Daten.'); }
@@ -332,7 +332,7 @@ function renderSync() {
       </div>
       <div class="group-f">${tx('Deine Daten sind mit dem Code verschlüsselt – ohne ihn kann sie niemand lesen, auch wir nicht.')}</div>
     </details>`;
-  syncMsg = '';
+  if ($('#syncSheet')?.open) syncMsg = '';
   $('#syncMore').ontoggle = () => { moreOpen = $('#syncMore').open; };
   $('#syncCopy').onclick = async () => {
     try { await navigator.clipboard.writeText(s.code); markSaved(s.code); $('#syncCopy .lbl').textContent = '✓ ' + tx('Kopiert'); } catch { $('#syncCopy .lbl').textContent = s.code; }
@@ -398,7 +398,7 @@ function renderSync() {
 function seenText(day) {
   if (!day) return '';
   const t = new Date().toISOString().slice(0, 10), y = new Date(Date.now() - 864e5).toISOString().slice(0, 10);
-  return day === t ? tx('Zuletzt heute') : day === y ? tx('Zuletzt gestern') : tx('Zuletzt am {d}', { d: new Date(day).toLocaleDateString(LANG) });
+  return day === t ? tx('Zuletzt heute') : day === y ? tx('Zuletzt gestern') : tx('Zuletzt am {d}', { d: new Date(day + 'T12:00:00').toLocaleDateString(LANG) });   // Mittag Ortszeit (sonst westlich von UTC einen Tag früher)
 }
 /* ---------- Code sichern ---------- */
 // Gemerkt pro Gerät: dieser Code wurde gesichert (Bild, Teilen, Kopieren oder selbst eingetippt). Sonst erinnert die Startseite.
@@ -459,14 +459,22 @@ const openSheet = () => { $('#langSel').innerHTML = langOptions(); applyTheme();
 // Fenster „Dein Code“: vom Knopf unten auf der Startseite, aus den Einstellungen, aus der Bestenliste und über Links (#sync, #code=…)
 const syncSheet = $('#syncSheet');
 const openSync = () => { if (!syncSheet.open) { codeShown = false; moreOpen = false; pkFor = null; } renderSync(); if (!syncSheet.open) syncSheet.showModal(); };
+syncSheet.addEventListener('close', () => { syncMsg = ''; });   // gezeigte Meldung beim Schließen vergessen
 syncSheet.addEventListener('click', e => { if (e.target === syncSheet || e.target.closest('[data-close]')) syncSheet.close(); });
 $('#syncCta').onclick = openSync;
 $('#syncRow').onclick = openSync;
 Sync.onStatus(() => { if (!$('#syncInput') || document.activeElement !== $('#syncInput')) renderSync(); board()?.refresh(); });
 // Zurück aus einem Spiel (auch aus dem Zwischenspeicher des Browsers) oder anderer Tab: Stand neu zeigen
-addEventListener('pageshow', e => { if (e.persisted) render(); });
-document.addEventListener('visibilitychange', () => { if (!document.hidden) render(); });
-addEventListener('storage', e => { if (e.key && /^(mq|gr|oon|ot|hom|pr)\./.test(e.key)) render(); });
+// Design und Sprache können in einem Spiel geändert worden sein (gleicher Speicher) – nachziehen
+function syncLook() {
+  const t = store.get('hub.theme') || store.get('mq.theme') || theme;
+  if (t !== theme) { theme = t; applyTheme(); }
+  const l = store.get('hub.lang') || store.get('mq.lang');
+  if (l && l !== LANG && typeof setLang === 'function') setLang(l);
+}
+addEventListener('pageshow', e => { if (e.persisted) { syncLook(); render(); } });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { syncLook(); render(); } });
+addEventListener('storage', e => { if (e.key && /^(mq|gr|oon|ot|hom|pr)\./.test(e.key)) render(); if (e.key && /\.(theme|lang)$/.test(e.key)) syncLook(); });
 addEventListener('jukebox-sync', () => { render(); if ($('#advSheet').open) AdventCal.render(); renderProfile(); theme = store.get('hub.theme') || store.get('mq.theme') || theme; applyTheme(); });
 // Link aus dem QR-Code: …/jukebox/#code=K7QM-2XD9-HF4P → Code eintragen (und aus der Adresszeile entfernen)
 {
