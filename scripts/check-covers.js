@@ -142,7 +142,7 @@ async function mbCover(song) {
 }
 
 async function original(song) {
-  let found; try { found = await search(song.a, song.t); } catch { return null; }   // Suche gescheitert: Cover bleibt, nächstes Mal neu
+  let found; try { found = await search(song.a, song.t); } catch { return { err: true }; }   // Suche gescheitert: bisheriges Ergebnis behalten, nächstes Mal neu
   const ids = [...new Set(found.filter(x => x.al && sameArtist(x.a, song.a) && sameTitle(x.t, song.t) && !BAD_VERSION.test(x.t) && !BAD_VERSION.test(x.at)).map(x => x.al))].slice(0, 8);
   const albums = [];
   // Nur sichere Fälle: Album aus der Zeit des Songs, oder die Single selbst (gleicher Titel). Spätere Boxen, Live-Alben
@@ -162,6 +162,7 @@ async function original(song) {
   for (const g of GAMES) {
     const songs = g.files.flatMap(f => JSON.parse(fs.readFileSync(path.join(ROOT, g.dir, 'data', f), 'utf8')).songs).slice(0, LIMIT || Infinity);
     const out = {}; let checked = 0, bad = 0, fixed = 0;
+    let old = {}; try { old = JSON.parse(fs.readFileSync(path.join(ROOT, g.dir, 'data', 'covers.json'), 'utf8')).covers || {}; } catch {}
     for (const s of songs) {
       if (++checked % 250 === 0) { console.log(`${g.name}: ${checked}/${songs.length} geprüft, ${bad} Sampler-Cover, ${fixed} korrigiert`); save(true); }
       const tr = await track(s.id);
@@ -173,6 +174,7 @@ async function original(song) {
       const m = await mbCover(s);
       if (m) { out[s.id] = 'mb:' + m.id; fixed++; report.push(`${g.name}: ${s.a} – ${s.t}: „${al.t}“ (${al.ar}) → MusicBrainz „${m.t}“ (${m.d.slice(0, 4)})`); continue; }
       const o = await original(s);
+      if (o?.err) { if (old[s.id]) out[s.id] = old[s.id]; continue; }   // Netzfehler: nichts verlieren
       if (o && o.c !== s.c) { out[s.id] = o.c; fixed++; report.push(`${g.name}: ${s.a} – ${s.t}: „${al.t}“ (${al.ar}) → Deezer „${o.t}“ (${o.d.slice(0, 4)})`); }
       else if (!o) report.push(`${g.name}: ${s.a} – ${s.t}: „${al.t}“ (${al.ar}) → kein Original gefunden`);
     }

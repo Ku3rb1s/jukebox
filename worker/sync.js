@@ -127,7 +127,8 @@ function cleanName(n) {
   const len = [...s].length;
   if (len < 2 || len > 24) return null;
   if (/https?:|www\.|\.(de|com|net|org|io)\b/i.test(s)) return null;                       // keine Links
-  if (/[\u115f\u1160\u3164\u2800\uffa0]/.test(s)) return null;   // „unsichtbare“ Füllzeichen (Namen aus Symbolen wie ♪♪ bleiben erlaubt)
+  // „unsichtbare“ Füllzeichen und Namen ganz ohne sichtbares Zeichen (nur Akzente, Steuer-/Formatzeichen); Symbole wie ♪♪ bleiben erlaubt
+  if (/[\u115f\u1160\u3164\u2800\uffa0]/.test(s) || !/[^\p{M}\p{C}\p{Z}]/u.test(s)) return null;
   // Prüftext: Breitschrift/Akzente weg (NFKD), ähnlich aussehende kyrillische/griechische Buchstaben → lateinische
   const low = s.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().replace(/[аеорсухкмтвніјѕԁԛԝαεοριυκντ]/g, c => CONF[c] || c).replace(/[0134578@$]/g, c => LEET[c]);
   const flat = low.replace(/[^a-zäöüß]/g, ''), words = low.split(/[^a-zäöüß]+/).filter(Boolean);

@@ -243,7 +243,7 @@ function renderSync() {
   $('#syncRowSub').textContent = unsaved ? '⚠️ ' + tx('Noch nicht gesichert') : s.connected ? '✓ ' + tx('Auf deinen Geräten abgeglichen') : tx('Mit einem Code – ohne E-Mail und Passwort');   // den Code selbst nur im Fenster „Dein Code“
   $('#syncRowIc').style.background = unsaved ? 'linear-gradient(135deg,#f59e0b,#ef4444)' : s.connected ? 'linear-gradient(135deg,#10b981,#0ea5e9)' : 'linear-gradient(135deg,#ff4f86,#fbbf24)';
   // Meldung (nach einer Aktion) oben, damit man sie sieht
-  if (!s.connected && Sync.wasRemoved?.()) syncMsg ||= tx('Dieses Gerät wurde auf einem anderen Gerät abgemeldet. Deine Daten bleiben hier.');
+  if (!s.connected && Sync.wasRemoved?.()) { syncMsg ||= tx('Dieses Gerät wurde auf einem anderen Gerät abgemeldet. Deine Daten bleiben hier.'); self.jbWasRemoved = true; }   // auch für „Dein Code“ in der App (die Markierung ist hier schon gelesen)
   const msg = syncMsg ? `<div class="sync-msg-box" role="status">${esc(syncMsg)}</div>` : '';
   $('#syncFoot').innerHTML = '';
   $('#syncIntro').innerHTML = s.connected ? '' : `<b>${tx('Spiel auf Handy, Tablet und Computer mit denselben Rekorden weiter.')}</b>${tx('Kein Konto, keine E-Mail, kein Passwort.')}`;
