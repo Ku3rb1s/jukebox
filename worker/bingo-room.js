@@ -106,7 +106,9 @@ function validDoc(d, host) {
 
 // ---------- Baum ändern wie Firebase ----------
 const clone = v => v == null ? null : JSON.parse(JSON.stringify(v));
-const segsOf = p => typeof p === 'string' ? p.split('/').filter(Boolean) : null;
+// Pfade wie „__proto__/lock“ verbieten – sonst schriebe setAt in Object.prototype (galt dann für alle Räume des Servers)
+const BAD_KEY = new Set(['__proto__', 'constructor', 'prototype']);
+const segsOf = p => { if (typeof p !== 'string') return null; const s = p.split('/').filter(Boolean); return s.some(x => BAD_KEY.has(x)) ? null : s; };
 /** Server-Zeit einsetzen, null-Werte und leere Objekte/Listen entfernen (wie Firebase) */
 function clean(v, now) {
   if (v == null) return null;
@@ -114,7 +116,7 @@ function clean(v, now) {
   if (typeof v === 'object') {
     if (v['.sv'] === 'timestamp') return now;
     const o = {};
-    for (const [k, x] of Object.entries(v)) { const c = clean(x, now); if (c != null) o[k] = c; }
+    for (const [k, x] of Object.entries(v)) { if (BAD_KEY.has(k)) continue; const c = clean(x, now); if (c != null) o[k] = c; }
     return Object.keys(o).length ? o : null;
   }
   return typeof v === 'number' && !Number.isFinite(v) ? null : v;
