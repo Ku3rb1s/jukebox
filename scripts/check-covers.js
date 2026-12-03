@@ -38,10 +38,13 @@ async function get(url) {
   }
   return { error: 'x' };
 }
-const track = async id => cache.track[id] ??= await (async () => {
-  const t = await get(`https://api.deezer.com/track/${id}`); save();
-  return t.error ? null : { al: t.album?.id, at: t.album?.title || '', c: t.album?.md5_image || '' };
-})();
+const track = async id => {
+  if (id in cache.track) return cache.track[id];
+  const t = await get(`https://api.deezer.com/track/${id}`);
+  if (!t || t.error) return { err: true };   // Fehler nicht merken – nächstes Mal neu fragen
+  cache.track[id] = { al: t.album?.id, at: t.album?.title || '', c: t.album?.md5_image || '' }; save();
+  return cache.track[id];
+};
 const album = async id => {
   if (id in cache.album) return cache.album[id];
   const a = await get(`https://api.deezer.com/album/${id}`);
@@ -166,9 +169,11 @@ async function original(song) {
     for (const s of songs) {
       if (++checked % 250 === 0) { console.log(`${g.name}: ${checked}/${songs.length} geprüft, ${bad} Sampler-Cover, ${fixed} korrigiert`); save(true); }
       const tr = await track(s.id);
+      if (tr?.err) { if (old[s.id]) out[s.id] = old[s.id]; continue; }   // Netzfehler: bisheriges Cover behalten
       if (!tr?.al) continue;
       const al = await album(tr.al);
-      if (!al || ownAlbum(al, s)) continue;                                // Cover ist vom Interpreten selbst → in Ordnung
+      if (!al) { if (old[s.id]) out[s.id] = old[s.id]; continue; }       // Album nicht abrufbar: bisheriges Cover behalten
+      if (ownAlbum(al, s)) continue;                                // Cover ist vom Interpreten selbst → in Ordnung
       if (originalSoundtrack(al, s)) continue;                             // Filmsong auf dem Soundtrack seines Jahres → Original
       bad++;
       const m = await mbCover(s);
