@@ -22,7 +22,7 @@
 const fs = require('fs'), path = require('path'), { spawnSync, execFileSync } = require('child_process');
 const HUB = path.join(__dirname, '..'), DOCS = path.join(HUB, '..');
 const args = process.argv.slice(2), COMMIT = args.includes('--commit');
-const only = (args[args.indexOf('--only') + 1] || '').split(',').filter(Boolean);
+const oi = args.indexOf('--only'), only = oi < 0 ? [] : (args[oi + 1] || '').split(',').filter(Boolean);   // ohne --only: alles (sonst galt „--commit“ als Schritt)
 const want = step => !only.length || only.includes(step);
 const today = new Date().toISOString().slice(0, 10);
 const G = { gr: path.join(DOCS, 'Gold-Record'), oon: path.join(DOCS, 'Older-or-Newer'), hom: path.join(DOCS, 'Hit-or-Miss'), ot: path.join(DOCS, 'On-Tour'), nd: path.join(DOCS, 'Musik-Quiz') };
@@ -44,7 +44,9 @@ const readJson = f => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } c
 function clean(key) {
   if (!exists(G[key])) { log(`– ${key}: Ordner fehlt, übersprungen`); return false; }
   try { git(G[key], 'pull', '--rebase', '--autostash', '-q'); } catch (e) { log(`⚠️  ${key}: git pull ging nicht – übersprungen`); return false; }
-  const dirty = git(G[key], 'status', '--porcelain', '--', 'data').split('\n').filter(Boolean);
+  // eigene Songdaten aus einem Probelauf (ohne --commit) zählen nicht als fremd – sonst ginge „erst prüfen, dann --commit“ nie
+  const own = new Set((DATA[key] || []).map(f => 'data/' + f));
+  const dirty = git(G[key], 'status', '--porcelain', '--', 'data').split('\n').filter(Boolean).filter(l => !(COMMIT && own.has(l.slice(3))));
   if (dirty.length) { log(`⚠️  ${key}: offene Änderungen in data/ (${dirty.length}) – übersprungen, damit nichts Fremdes vermischt wird`); return false; }
   return true;
 }
@@ -95,6 +97,7 @@ const changed = k => ok[k] && git(G[k], 'status', '--porcelain', '--', ...DATA[k
 function bumpDataV(k) {
   const f = path.join(G[k], 'js', 'game.js');
   if (!exists(f)) return '';
+  if (!COMMIT) return 'DATA_V wird mit --commit erhöht';   // Probelauf: game.js nicht anfassen (sonst verweigerte der echte Lauf die Erhöhung)
   if (git(G[k], 'status', '--porcelain', '--', 'js/game.js')) return '⚠️  js/game.js hat fremde Änderungen – DATA_V nicht erhöht';
   const s = fs.readFileSync(f, 'utf8'), m = s.match(/const DATA_V = '([a-z]*)(\d+)';/);
   if (!m) return '';
@@ -126,7 +129,7 @@ if (COMMIT) {
     if (r.bump.startsWith('DATA_V')) files.push('js/game.js');
     try {
       git(G[k], 'add', '--', ...files);
-      git(G[k], 'commit', '-q', '-m', `Songlisten aktualisiert (${today}): ${r.added.length} neu, ${r.removed.length} weg\n\nErstellt mit Spiele-Hub/scripts/update-songs.js`);
+      git(G[k], 'commit', '-q', '-m', `Songlisten aktualisiert (${today}): ${r.added.length} neu, ${r.removed.length} weg\n\nErstellt mit Spiele-Hub/scripts/update-songs.js`, '--', ...files);   // nur diese Dateien, nie fremd Vorgemerktes
       git(G[k], 'push', '-q');
       log(`✓ ${r.name}: eingecheckt und hochgeladen`);
     } catch (e) { log(`⚠️  ${r.name}: Hochladen ging nicht – ${e.message.split('\n')[0]}`); process.exitCode = 1; }

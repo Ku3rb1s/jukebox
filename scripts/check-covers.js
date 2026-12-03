@@ -42,14 +42,19 @@ const track = async id => cache.track[id] ??= await (async () => {
   const t = await get(`https://api.deezer.com/track/${id}`); save();
   return t.error ? null : { al: t.album?.id, at: t.album?.title || '', c: t.album?.md5_image || '' };
 })();
-const album = async id => cache.album[id] ??= await (async () => {
-  const a = await get(`https://api.deezer.com/album/${id}`); save();
-  return a.error ? null : { t: a.title || '', ar: a.artist?.name || '', rt: a.record_type || '', d: a.release_date || '', c: a.md5_image || '' };
-})();
+const album = async id => {
+  if (id in cache.album) return cache.album[id];
+  const a = await get(`https://api.deezer.com/album/${id}`);
+  if (!a || a.error) return null;   // Fehler nicht merken – nächstes Mal neu fragen
+  cache.album[id] = { t: a.title || '', ar: a.artist?.name || '', rt: a.record_type || '', d: a.release_date || '', c: a.md5_image || '' }; save();
+  return cache.album[id];
+};
 const search = async (a, t) => { const k = a + '|' + t; return cache.search[k] ??= await (async () => {
   // Die erweiterte Suche (artist:"…" track:"…") liefert oft nichts – die normale Suche mit Interpret und Titel schon
   const q = encodeURIComponent(`${a} ${t}`);
-  const r = await get(`https://api.deezer.com/search?q=${q}&limit=50`); save();
+  const r = await get(`https://api.deezer.com/search?q=${q}&limit=50`);
+  if (!r || r.error || !Array.isArray(r.data)) throw new Error('Suche fehlgeschlagen');   // nicht als „nichts gefunden“ merken
+  save();
   return (r.data || []).map(x => ({ t: x.title_short || x.title || '', a: x.artist?.name || '', al: x.album?.id, at: x.album?.title || '' }));
 })(); };
 
