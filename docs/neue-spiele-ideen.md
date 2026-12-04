@@ -276,3 +276,141 @@ Ablauf aus `JUKEBOX.md`:
   - Rekorde in `RULES` von `sync.js` eintragen; die Website gleicht sie mit ab, auch ohne Web-Spiel.
 - **Bestenliste:** Neue Wertungen im Worker und in `leaderboard.js` eintragen; die Website zeigt sie dann auch.
 - **iPad und Querformat mitdenken.** RealityKit läuft ab iOS 17 (Mindestversion der App).
+
+---
+
+## Teil 3: Party und „Stadt, Land, Fluss“ – Stand 04.12.2026
+
+**Was der Markt zeigt (Recherche):**
+- **Stadt-Land-Fluss-Apps** (StopotS, Stadt Land Fluss Multiplayer …) sind beliebt. Keine hat eine echte Musik-Ausgabe, die Antworten gegen eine Songliste prüft. Musik taucht dort höchstens als frei getippte Kategorie auf.
+- **Musik-Partyspiele** (Hitster-Begleit-Apps, TeamTunes, SongPop Party, Dex Music Clash) sind fast alle „Song hören und raten“. Das haben wir mit Bingo schon.
+- **Bluffen mit Musik:** Bisher gibt es nur Verse Surf (falsche Liedzeilen). Ein Spiel, bei dem man **falsche Songtitel** erfindet und die anderen den echten finden müssen, scheint es nicht zu geben.
+- **Ein Handy für alle** (Music Charades, „Stirn-Raten“) funktioniert immer, braucht aber keinen Server und keine Hörproben.
+
+**Was unsere Daten hergeben:**
+- 5 898 Songs und 2 856 Interpreten (`Hit-or-Miss/data/tracks.json`) mit Jahr, Genre, Streams und Popularität.
+- Je Anfangsbuchstabe gibt es genug Titel und Interpreten (z. B. S: 603/239, B: 427/236, L: 417/161, H: 303/58).
+- Zu dünn sind nur **Q, X, Z** (unter 25 Titel), U und V sind knapp. Diese Buchstaben gar nicht oder nur selten ziehen.
+- Die Liste der verwandten Interpreten (`rel`) ist mit 43 Einträgen zu klein für Ketten-Rätsel über „verwandte Interpreten“.
+
+### Bewertung
+
+| # | Idee | Art | Braucht Audio? | Server | Aufwand | Spaß | Empfehlung |
+|---|---|---|---|---|---|---|---|
+| 1 | **Partykiste** – Stirn-Raten, Song-Tabu, Summen, Zeile singen | ein Handy, Gruppe | nein | nein | klein | sehr hoch | ⭐⭐⭐ zuerst |
+| 2 | **Stadt, Land, Song** – Buchstabe, Musik-Kategorien, „Stopp!“ | Raum + Tagesmodus | nein (optional) | Raum | mittel | sehr hoch | ⭐⭐⭐ |
+| 3 | **Echt jetzt?** – falsche Songtitel erfinden, den echten finden | Raum | nein | Raum | mittel | sehr hoch | ⭐⭐⭐ |
+| 4 | **Schätzt mal!** – Streams, Jahr, Tempo schätzen und auf die beste Schätzung setzen | Raum | nein | Raum | mittel | hoch | ⭐⭐ |
+| 5 | **Musik-Kette** – Interpret mit dem letzten Buchstaben des vorigen | ein Handy oder Raum | nein | – | klein | mittel | ⭐ als Modus von 2 |
+
+**Gemeinsamer Unterbau für 2–4:** einen **allgemeinen Party-Raum** im Worker nach dem Vorbild von `worker/bingo-room.js` bauen:
+- Raum-Code und QR-Code.
+- Fernseher-Ansicht und Handys als Eingabe.
+- Spielleiter, Runden und Abstimmungen.
+
+Dann brauchen Stadt, Land, Song, Echt jetzt?, Schätzt mal! und das ältere „Wer war's?“ (Teil 1) nur noch ihre Spielregeln. Für die App gibt es den App Clip schon (QR scannen und mitspielen ohne Installation).
+
+### 1. Partykiste (Empfehlung zum Anfangen)
+
+Ein Handy wird herumgereicht oder liegt auf dem Tisch. Zwei Teams spielen 60-Sekunden-Runden und zählen die Punkte.
+
+**Modi:**
+- **Stirn:** Das Handy an die Stirn halten, darauf steht ein Interpret oder Song. Die anderen erklären. Handy nach unten kippen heißt richtig, nach oben heißt weiter.
+  - Nativ: CoreMotion.
+  - Web: `DeviceOrientationEvent`, das auf dem iPhone eine Erlaubnis braucht.
+- **Song-Tabu:** Den Song erklären, ohne verbotene Wörter zu sagen. Die verbotenen Wörter entstehen **automatisch aus den Daten**: Wörter aus dem Titel, der Name des Interpreten, das Jahrzehnt. Man muss also nichts von Hand pflegen.
+- **Summen:** Den Song nur summen oder pfeifen, das Team rät.
+- **Zeile singen:** Ein Wort erscheint („Liebe“, „Nacht“, „Sonne“, „Herz“ …). In 10 Sekunden muss eine Liedzeile mit diesem Wort gesungen werden, die Gruppe entscheidet.
+  - Die Wortliste pflegen wir selbst.
+  - Die Liedtexte bringen die Spieler mit, also keine Rechtefrage.
+
+**Warum zuerst:**
+- Kein Server, keine Hörproben, läuft offline. Damit ist es auch die sicherste Wahl für den App-Store-Start.
+- Schnell gebaut.
+- Leicht, mittel und schwer ergeben sich aus der Popularität.
+- Filter nach Jahrzehnt und Genre wie in den anderen Spielen.
+
+Kürzel z. B. `pk.`.
+
+### 2. Stadt, Land, Song
+
+Wie Stadt, Land, Fluss, aber mit Musik. Ein Buchstabe wird gezogen (gewichtet, ohne Q, X und Z). Jeder füllt die Kategorien auf seinem Handy aus. Wer fertig ist, ruft **„Stopp!“**, die anderen haben dann noch 5 Sekunden.
+
+**Kategorien**
+- **Vom Spiel prüfbar:** Song, Interpret, Song aus den 80ern (bzw. einem gezogenen Jahrzehnt), Rock- oder Pop-Song (Genre), Song mit mehr als einer Milliarde Streams.
+- **Von der Gruppe bewertet:** Instrument, Album, Musikfilm, „Song mit einem Tier/einer Farbe/einer Zahl im Titel“, „Song zum Autofahren“.
+- Die Gruppe wählt die Kategorien vorher aus, wie bei Bingo.
+
+**Prüfen**
+- Eingaben werden angeglichen: Umlaute, Groß- und Kleinschreibung, Artikel und Satzzeichen zählen nicht, ein bis zwei Tippfehler sind erlaubt.
+- Was in unserer Liste steht, gilt sofort und zeigt beim Auflösen sein Cover. Mit Hörprobe, sofern die Musikfrage geklärt ist, ist das der „Aha“-Moment auf dem Fernseher.
+- Was unbekannt ist, wird von der Gruppe per Daumen hoch oder runter abgestimmt, wie beim echten Spiel.
+
+**Punkte (klassisch)**
+- 20 Punkte, wenn man als Einziger in der Kategorie eine Antwort hat.
+- 10 Punkte für eine Antwort, die sonst niemand hat.
+- 5 Punkte, wenn jemand anderes dieselbe Antwort hat.
+
+**Tagesmodus „Buchstabe des Tages“** (allein, Tagesdatei wie bei den anderen):
+- In 90 Sekunden so viele Songs und Interpreten mit dem Buchstaben eintippen wie möglich. Es zählt nur, was in der Liste steht.
+- Seltene Treffer (wenige Streams) bringen mehr Punkte.
+- Danach zeigt das Spiel die bekanntesten Songs, die man vergessen hat („Wie konnte ich *Bohemian Rhapsody* vergessen?!“). Das ist gut zum Teilen und passt in die Bestenliste.
+
+### 3. Echt jetzt? (Bluff-Spiel)
+
+Der Fernseher zeigt einen Interpreten mit Jahr und Cover-Ausschnitt, z. B. „Modern Talking, 1985“.
+
+**Ablauf einer Runde**
+1. Jeder erfindet in 45 Sekunden einen **Songtitel, der echt klingen könnte**.
+2. Das Spiel mischt alle erfundenen Titel mit dem echten und manchmal mit einem echten Titel eines *anderen* Interpreten als Falle.
+3. Jeder stimmt ab, welcher Titel echt ist.
+
+**Punkte**
+- Für jeden, den man mit seinem Titel hereingelegt hat.
+- Fürs Finden des echten Titels.
+- Tippt jemand versehentlich einen echten Titel des Interpreten ein, sagt das Spiel „Zu echt!“ und er muss einen neuen erfinden (Prüfung gegen die Liste).
+
+**Abwandlungen**
+- Jahr bluffen.
+- „Welcher Interpret hat diesen Song gesungen?“ mit erfundenen Interpretennamen.
+
+**Warum gut:** Bluffen ist der lustigste Teil vieler Partyspiele, für Musiktitel gibt es das so noch nicht, es braucht keinen Ton und die Daten liefern unendlich viele Runden.
+
+### 4. Schätzt mal!
+
+Die Fragen kommen aus den Daten, zum Beispiel:
+- Wie viele Streams hat „Africa“?
+- Aus welchem Jahr ist der Song?
+- Wie viele Songs von ABBA sind in unserer Liste?
+- Tempo (BPM) und Länge, die Deezer liefert.
+
+**Ablauf**
+- Alle schätzen auf dem Handy.
+- Der Fernseher sortiert die Schätzungen.
+- Dann setzt jeder Chips auf die Schätzung, die am nächsten liegt, ohne darüber zu sein.
+
+Lustig, weil auch Leute ohne Musikwissen mitwetten können. Gut als zweites Raum-Spiel, wenn der Party-Raum steht.
+
+### 5. Musik-Kette (kurz)
+
+Der nächste Interpret muss mit dem letzten Buchstaben des vorigen anfangen (Nena → ABBA → Adele → …). Dazu kommen 10 Sekunden Zeitlimit und keine Wiederholungen, geprüft gegen die Liste. Das ist zu klein für ein eigenes Spiel. Es passt gut als Modus in die Partykiste (Handy weiterreichen) oder als Pausenspiel in Stadt, Land, Song.
+
+### Empfohlene Reihenfolge (gesamt, mit Teil 1 und 2)
+
+1. **Partykiste:**
+   - Web und nativ.
+   - Schnell gebaut, offline, ohne Rechtefrage, sofort Spaß in der Gruppe.
+2. **Party-Raum** im Worker, gleich mit **Stadt, Land, Song**: das große neue Gruppenspiel, dazu der Tagesmodus „Buchstabe des Tages“.
+3. **Echt jetzt?** im selben Raum.
+4. **Mixtape** (Teil 1) als neues tägliches Rätsel und **Mischpult** (Teil 2) als native Besonderheit.
+5. Danach **Schätzt mal!** und **Wer war's?**, beide im Party-Raum.
+
+### Quellen (Teil 3)
+- [StopotS – Stadt, Land, Fluss (App Store)](https://apps.apple.com/DE/app/id1451540497)
+- [Stadt Land Fluss Multiplayer (App Store)](https://apps.apple.com/de/app/stadt-land-fluss-multiplayer/id890869197?ls=1)
+- [Stuttgarter Zeitung: Kategorien für Stadt, Land, Fluss](https://www.stuttgarter-zeitung.de/wissen/stadt-land-fluss-kategorien-mhsd-79032148.html)
+- [Hitster-Alternativen (AlternativeTo)](https://alternativeto.net/software/hitster)
+- [TeamTunes (App Store)](https://apps.apple.com/us/app/teamtunes-game/id6759209061)
+- [Verse Surf (Steam)](https://store.steampowered.com/app/1315390/Verse_Surf)
+- [Music Charades (App Store)](https://apps.apple.com/tc/app/music-charades/id878048231)
+- [Jackbox: Dodo Re Mi](https://www.jackboxgames.com/games/dodo-re-mi)
