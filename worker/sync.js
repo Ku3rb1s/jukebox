@@ -518,6 +518,42 @@ async function bingo(path, request, env, json, origin) {
   return env.MB.get(env.MB.idFromName(m[1])).fetch(req);
 }
 
+// Geo-Spiel (Pinfall) – Party-Räume: ein Raum je Party (Durable Object, siehe geo-room.js), aufgebaut wie die Bingo-Lobbys.
+// Eigene Antworten mit CORS (ALLOWED + lokales Geo-Spiel auf 8898), damit an ALLOWED nichts geändert werden muss.
+// Raum anlegen mit Content-Type text/plain: dann gibt es keine Vorab-Anfrage (OPTIONS), deren Antwort ALLOWED folgt.
+export { GeoRoom } from './geo-room.js';
+import { newGeoCode, geoUid } from './geo-room.js';
+const GEO_ROOMS_PER_DAY = 30;
+const GEO_ORIGINS = [...ALLOWED, 'http://127.0.0.1:8898', 'http://localhost:8898'];
+async function geo(path, request, env) {
+  const origin = request.headers.get('Origin') || '';
+  const okOrigin = GEO_ORIGINS.includes(origin) || devOrigin(origin, env);
+  const out = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { 'Access-Control-Allow-Origin': okOrigin ? origin : ALLOWED[0], 'Vary': 'Origin', 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
+  if (path === '/geo/room') {
+    if (request.method !== 'POST') return out({ error: 'method' }, 405);
+    let body; try { body = JSON.parse((await request.text()).slice(0, 500)); } catch { return out({ error: 'bad json' }, 400); }
+    const uid = await geoUid(body?.key);
+    if (!uid) return out({ error: 'key' }, 400);
+    const want = typeof body.code === 'string' && /^[A-Z0-9]{4,8}$/.test(body.code) ? body.code : null;
+    try {   // höchstens GEO_ROOMS_PER_DAY neue Räume pro Anschluss und Tag (fehlt die Tabelle, z. B. lokal, geht es ohne)
+      const k = 'geo:' + (await ipKey(request, env)).slice(0, 28);
+      if (await bump(env, k) > GEO_ROOMS_PER_DAY) return out({ error: 'limit' }, 429);
+    } catch {}
+    for (let i = 0; i < (want ? 1 : 6); i++) {
+      const code = want || newGeoCode();
+      const r = await env.GEO.get(env.GEO.idFromName(code)).fetch('https://room/init', { method: 'POST', body: JSON.stringify({ uid }) });
+      if (r.ok) return out({ code });
+    }
+    return out({ error: want ? 'taken' : 'busy' }, want ? 409 : 503);
+  }
+  const m = path.match(/^\/geo\/ws\/([A-Z0-9]{4,8})$/);
+  if (!m) return out({ error: 'not found' }, 404);
+  if (request.headers.get('Upgrade') !== 'websocket') return out({ error: 'websocket' }, 426);
+  if (!okOrigin) return out({ error: 'origin' }, 403);
+  const req = new Request(request); req.headers.set('x-geo-ip', await ipKey(request, env));   // Bremse für falsche Codes zählt der Raum
+  return env.GEO.get(env.GEO.idFromName(m[1])).fetch(req);
+}
+
 export default {
   // Unerwarteter Fehler (z. B. Datenbank): trotzdem mit CORS antworten – sonst sieht der Browser nur „offline“ und versucht es endlos
   async fetch(request, env) {
@@ -541,6 +577,7 @@ export default {
     const path = new URL(request.url).pathname;
     if (path.startsWith('/enc/')) return encore(path, request, env, json, origin);
     if (path.startsWith('/mb/')) return bingo(path, request, env, json, origin);
+    if (path.startsWith('/geo/')) return geo(path, request, env);
     const lb = path.match(/^\/lb\/(join|leave|score|high|streak|list|report)$/);
     if (lb) {
       if (request.method !== 'POST') return json({ error: 'method' }, 405);

@@ -1,0 +1,367 @@
+// Geo-Spiel (Arbeitstitel Pinfall) – Party-Raum: ein Durable Object je Raum (WebSocket mit Hibernation-API).
+// Aufgebaut wie BingoRoom (bingo-room.js): kleine Baumstruktur, set/upd, Prüfregeln, gleiche Bremsen.
+//
+// Anders als bei Bingo:
+//   - Die richtige Antwort kennt nur der Host (sein Gerät). Er schreibt sie erst bei der Auflösung (ans, zusammen mit phase 'rev').
+//     Der Raum lehnt ans in jeder anderen Phase ab – und Koordinaten in der Frage (q).
+//   - Tipps (guesses) sieht vor der Auflösung nur der Host. Alle anderen (auch der Fernseher) sehen nur, DASS jemand getippt hat
+//     (guesses/<uid> = true), der eigene Tipp kommt vollständig zurück. Jede Verbindung bekommt dafür ihre eigene Sicht.
+//   - Ein Tipp gilt nur für die laufende Runde (n), nur in Phase 'q', einmal je Runde und höchstens GRACE_MS nach q.until.
+//   - Punkte rechnet der Host aus (gleiche Rechnung wie im Spiel: js/geo.js, js/draw.js) und schreibt res + players/<uid>/score.
+//
+// Baum unter dem Raum:
+//   { host, created, act, lock?, cfg?: { … flach },
+//     phase: 'lobby' | 'q' | 'rev' | 'end', n: Rundennummer,
+//     q:   { k: 'pin'|'draw', t: Name, h?: Hinweis, id?, until?: Server-Zeit ms, … flach, ohne lon/lat },
+//     ans: { lon?, lat?, id?, t?, h? }                    nur in Phase 'rev'/'end'
+//     players: { <uid>: { name, on?, joined?, score? } }   score schreibt nur der Host
+//     guesses: { <uid>: { n, lon, lat, at? } | { n, d: [x, y, x, y, …], at? } }   d = Zeichnung (Bildschirmpunkte)
+//     res:     { <uid>: { pts, km?, pct? } } }             Ergebnis der Runde, schreibt der Host bei der Auflösung
+//
+// Wer wer ist: wie bei Bingo – geheimer Schlüssel je Gerät, uid = Prüfsumme (hier mit eigenem Präfix 'geo-uid|').
+// Wer den Raum anlegt, ist Host.
+//
+//   POST /geo/room   { key, code? } → { code }   (Content-Type text/plain genügt – dann fragt der Browser nicht vorab)
+//   GET  /geo/ws/<code>              WebSocket
+//
+// Nachrichten an den Raum (JSON) – wie bei Bingo:
+//   hello { key?, t0 }                       → hi { uid, host, now, t0 } + doc { v }   (ohne key nur lesen, z. B. Fernseher)
+//   set { id, p, v } · upd { id, p, v: { "a/b": … } }   → ok { id } | no { id, e }   (v null = löschen, { ".sv": "timestamp" } = Server-Zeit)
+//   od { id, p, v } (beim Trennen setzen) · odc { id, p } (abbrechen)   → ok/no
+// Fehler (e): bad · denied · invalid · size · locked · many · gone · closed (keine Fragephase) · late (Zeit um) · done (schon getippt)
+// Nachrichten vom Raum:
+//   w { u: [[pfad, wert], …] }   geänderte Teile, schon gefiltert für den Empfänger ('' = ganzer Raum, null = gelöscht)
+//   "pong" auf "ping" (automatisch) · err { e } kurz vor dem Schließen: full · slow · blocked · codes
+//
+// Bremsen gegen Missbrauch (geteiltes Gratis-Kontingent des Workers): dieselben wie bei Bingo, eigene Zähler (Präfix gox:).
+
+const ALPH = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+const IDLE = 12 * 3600e3;        // Raum ohne Änderung → gelöscht
+const MAXP = 60;                 // Mitspieler je Raum
+const MAX_MSG = 32_000;          // Zeichen je Nachricht
+const MAX_DOC = 400_000;         // Zeichen des ganzen Raums
+const MAX_OD = 4;                // „beim Trennen“-Aufträge je Verbindung
+const MAX_DRAW = 800;            // Zahlen je Zeichnung (= 400 Punkte)
+const GRACE_MS = 2000;           // Tipps, die kurz nach Ablauf ankommen (Funkloch, Uhrabweichung), zählen noch
+const RATE_N = 40, RATE_MS = 10_000;
+const STRIKES = 3, STRIKE_MS = 10 * 60e3, BLOCK_MS = 2 * 60e3;
+const MAX_CONN = 120;
+const JOINS_PER_MIN = 40;
+const MISS_PER_HOUR = 30;
+const MAX_PATHS = 3 * MAXP + 20;  // neue Runde: guesses + res + Punkte aller Spieler in einem Schritt
+export const CLOSE_SLOW = 4429, CLOSE_FULL = 4409;
+
+export const newGeoCode = () => Array.from(crypto.getRandomValues(new Uint8Array(4)), b => ALPH[b % ALPH.length]).join('');
+/** uid aus dem geheimen Schlüssel des Geräts */
+export async function geoUid(key) {
+  if (typeof key !== 'string' || key.length < 16 || key.length > 80) return null;
+  const h = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode('geo-uid|' + key)));
+  return [...h].map(b => b.toString(16).padStart(2, '0')).join('').slice(0, 28);
+}
+
+// ---------- Prüfregeln ----------
+const isObj = v => v && typeof v === 'object' && !Array.isArray(v);
+const isNum = v => typeof v === 'number' && Number.isFinite(v);
+const isInt = (v, lo, hi) => Number.isInteger(v) && v >= lo && v <= hi;
+const isStr = (v, max, min = 0) => typeof v === 'string' && v.length >= min && v.length <= max;
+const only = (o, keys) => Object.keys(o).every(k => keys.includes(k));
+const PHASES = ['lobby', 'q', 'rev', 'end'];
+const isLon = v => isNum(v) && v >= -180 && v <= 180, isLat = v => isNum(v) && v >= -90 && v <= 90;
+
+/** flaches Objekt: nur Texte (≤ 200), Zahlen, Ja/Nein */
+const validFlat = (v, maxKeys = 20) => isObj(v) && Object.keys(v).length <= maxKeys
+  && Object.values(v).every(x => isStr(x, 200) || isNum(x) || typeof x === 'boolean');
+/** Frage: flach, ohne Koordinaten (die Antwort gehört nicht in die Frage) */
+function validQ(q) {
+  if (!validFlat(q) || ['lon', 'lat', 'ans'].some(k => k in q)) return false;
+  return (q.k === 'pin' || q.k === 'draw') && isStr(q.t, 80, 1) && (q.h == null || isStr(q.h, 120))
+    && (q.id == null || isStr(q.id, 40)) && (q.until == null || isNum(q.until));
+}
+function validAns(a) {
+  return isObj(a) && only(a, ['lon', 'lat', 'id', 't', 'h']) && (a.lon == null || isLon(a.lon)) && (a.lat == null || isLat(a.lat))
+    && (a.lon == null) === (a.lat == null) && ['id', 't', 'h'].every(k => a[k] == null || isStr(a[k], 120));
+}
+function validPlayer(p) {
+  if (!isObj(p) || !only(p, ['name', 'on', 'joined', 'score'])) return false;
+  return isStr(p.name, 24, 1) && (p.on == null || typeof p.on === 'boolean')
+    && (p.joined == null || isNum(p.joined)) && (p.score == null || isInt(p.score, 0, 10_000_000));
+}
+function validGuess(g, n) {
+  if (!isObj(g) || !only(g, ['n', 'lon', 'lat', 'd', 'at']) || g.n !== n) return false;
+  if (g.at != null && !isNum(g.at)) return false;
+  if (g.d != null) return g.lon == null && g.lat == null && Array.isArray(g.d) && g.d.length >= 6 && g.d.length <= MAX_DRAW
+    && g.d.length % 2 === 0 && g.d.every(x => isNum(x) && Math.abs(x) <= 10_000);
+  return isLon(g.lon) && isLat(g.lat);
+}
+const validRes = r => isObj(r) && only(r, ['pts', 'km', 'pct']) && isInt(r.pts, 0, 10_000)
+  && (r.km == null || (isNum(r.km) && r.km >= 0 && r.km <= 21_000)) && (r.pct == null || (isNum(r.pct) && r.pct >= 0 && r.pct <= 100));
+const idOk = id => /^[\w-]{1,40}$/.test(id);
+function validMap(m, max, fn) {
+  if (!isObj(m)) return false;
+  const e = Object.entries(m);
+  return e.length <= max && e.every(([id, v]) => idOk(id) && fn(v));
+}
+function validDoc(d, host) {
+  if (d == null) return true;
+  if (!isObj(d) || !only(d, ['host', 'created', 'act', 'lock', 'cfg', 'phase', 'n', 'q', 'ans', 'players', 'guesses', 'res'])) return false;
+  if (d.host !== host) return false;
+  if (d.lock != null && typeof d.lock !== 'boolean') return false;
+  for (const k of ['created', 'act']) if (d[k] != null && !isNum(d[k])) return false;
+  if (d.cfg != null && !validFlat(d.cfg)) return false;
+  if (d.phase != null && !PHASES.includes(d.phase)) return false;
+  if (d.n != null && !isInt(d.n, 0, 1000)) return false;
+  if (d.q != null && !validQ(d.q)) return false;
+  // Antwort erst bei der Auflösung – so landet sie nie vorher beim Server (und damit bei niemandem sonst)
+  if (d.ans != null && (!(d.phase === 'rev' || d.phase === 'end') || !validAns(d.ans))) return false;
+  if (d.players != null && !validMap(d.players, MAXP, validPlayer)) return false;
+  // Tipps gehören immer zur laufenden Runde: neue Runde → Host löscht guesses im selben Schritt
+  if (d.guesses != null && !validMap(d.guesses, MAXP, g => validGuess(g, d.n ?? 0))) return false;
+  if (d.res != null && !validMap(d.res, MAXP, validRes)) return false;
+  return true;
+}
+
+// ---------- Baum ändern (wie bingo-room.js) ----------
+const clone = v => v == null ? null : JSON.parse(JSON.stringify(v));
+const BAD_KEY = new Set(['__proto__', 'constructor', 'prototype']);
+const segsOf = p => { if (typeof p !== 'string') return null; const s = p.split('/').filter(Boolean); return s.some(x => BAD_KEY.has(x)) ? null : s; };
+function clean(v, now) {
+  if (v == null) return null;
+  if (Array.isArray(v)) { const a = v.map(x => clean(x, now)); return a.some(x => x != null) ? a : null; }
+  if (typeof v === 'object') {
+    if (v['.sv'] === 'timestamp') return now;
+    const o = {};
+    for (const [k, x] of Object.entries(v)) { if (BAD_KEY.has(k)) continue; const c = clean(x, now); if (c != null) o[k] = c; }
+    return Object.keys(o).length ? o : null;
+  }
+  return typeof v === 'number' && !Number.isFinite(v) ? null : v;
+}
+function setAt(root, segs, val) {
+  if (!segs.length) return val;
+  const top = isObj(root) || Array.isArray(root) ? root : {};
+  let o = top;
+  for (const s of segs.slice(0, -1)) { if (!(isObj(o[s]) || Array.isArray(o[s]))) o[s] = {}; o = o[s]; }
+  const last = segs.at(-1);
+  if (val == null) { if (Array.isArray(o)) o[last] = null; else delete o[last]; } else o[last] = val;
+  return clean(top, 0);
+}
+const getAt = (root, segs) => segs.reduce((o, s) => o == null ? null : o[s] ?? null, root);
+/** Welcher Teil an alle geht: bei Spielern, Tipps und Ergebnissen der ganze Eintrag, sonst der oberste Zweig */
+const unitOf = segs => segs.slice(0, ['players', 'guesses', 'res'].includes(segs[0]) ? 2 : 1);
+
+// ---------- Sicht je Empfänger ----------
+/** Sieht dieser Empfänger alle Tipps? Host immer, alle anderen erst nach der Auflösung */
+const seesAll = (d, uid) => !!d && (uid != null && uid === d.host || d.phase === 'rev' || d.phase === 'end');
+const hideGuesses = (gs, uid) => gs == null ? null : Object.fromEntries(Object.entries(gs).map(([id, g]) => [id, id === uid ? g : true]));
+/** Wert an Pfad segs (aus dem Stand d) so, wie ihn uid sehen darf */
+function viewAt(d, segs, uid) {
+  const v = getAt(d, segs);
+  if (seesAll(d, uid) || v == null) return v;
+  if (!segs.length) return { ...v, guesses: hideGuesses(v.guesses, uid) ?? undefined };
+  if (segs[0] !== 'guesses') return v;
+  if (segs.length === 1) return hideGuesses(v, uid);
+  return segs[1] === uid ? v : true;
+}
+
+export class GeoRoom {
+  constructor(ctx, env) {
+    this.ctx = ctx; this.env = env; this.doc = undefined;
+    this.rate = new Map(); this.strikes = new Map(); this.blocked = new Map(); this.joinTimes = new Map(); this.missIps = new Set();
+    try { ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('ping', 'pong')); } catch {}
+  }
+
+  async load() {
+    if (this.doc === undefined) {
+      const raw = await this.ctx.storage.get('doc');
+      this.doc = raw ? JSON.parse(raw) : null;
+      this.touched = (await this.ctx.storage.get('touched')) || 0;
+    }
+    return this.doc;
+  }
+  async save() {
+    const now = Date.now();
+    if (this.doc == null) { await this.ctx.storage.deleteAll(); this.touched = 0; return; }
+    const first = !this.touched;
+    this.touched = now;
+    await this.ctx.storage.put({ doc: JSON.stringify(this.doc), touched: now });
+    if (first || now - (this.alarmSet || 0) > 3600e3) { this.alarmSet = now; await this.ctx.storage.setAlarm(now + IDLE); }
+  }
+
+  async fetch(request) {
+    const url = new URL(request.url);
+    if (url.pathname === '/init') {
+      const { uid } = await request.json();
+      const d = await this.load();
+      if (d) return d.host === uid ? new Response('ok') : new Response('taken', { status: 409 });
+      const now = Date.now();
+      this.doc = { host: uid, created: now, act: now, phase: 'lobby', n: 0 };
+      this.alarmSet = 0;
+      await this.save();
+      return new Response('ok');
+    }
+    if (request.headers.get('Upgrade') !== 'websocket') return new Response('websocket', { status: 426 });
+    const ip = request.headers.get('x-geo-ip') || '';
+    const [client, server] = Object.values(new WebSocketPair());
+    const refuse = (e, code) => { server.accept(); server.send(JSON.stringify({ t: 'err', e })); server.close(code, e); return new Response(null, { status: 101, webSocket: client }); };
+    if (this.ctx.getWebSockets().length >= MAX_CONN) return refuse('full', CLOSE_FULL);
+    if (!(await this.load()) && (await this.missed(ip)) > MISS_PER_HOUR) return refuse('codes', CLOSE_SLOW);
+    this.ctx.acceptWebSocket(server);
+    server.serializeAttachment({ uid: null, od: [], ip });
+    return new Response(null, { status: 101, webSocket: client });
+  }
+
+  async missed(ip) {
+    if (!ip || !this.env.DB) return 0;
+    const h = new Date().toISOString().slice(0, 13), k = `gox:${ip.slice(0, 24)}:${h}`;
+    try {
+      if (this.missIps.has(k)) return (await this.env.DB.prepare('SELECT n FROM limits WHERE k = ?').bind(k).first())?.n || 0;
+      this.missIps.add(k);
+      return (await this.env.DB.prepare('INSERT INTO limits (k, n, day) VALUES (?, 1, ?) ON CONFLICT(k) DO UPDATE SET n = n + 1 RETURNING n').bind(k, h.slice(0, 10)).first())?.n || 0;
+    } catch { return 0; }
+  }
+  flood(ws, key) {
+    const now = Date.now(), r = this.rate.get(ws);
+    if (!r || now - r[0] > RATE_MS) { this.rate.set(ws, [now, 1]); return false; }
+    if (++r[1] <= RATE_N) return false;
+    this.rate.delete(ws);
+    const st = (this.strikes.get(key) || []).filter(t => now - t < STRIKE_MS).concat(now);
+    this.strikes.set(key, st);
+    if (st.length >= STRIKES) { this.blocked.set(key, now + BLOCK_MS); this.strikes.delete(key); }
+    this.send(ws, { t: 'err', e: 'slow' });
+    try { ws.close(CLOSE_SLOW, 'slow'); } catch {}
+    return true;
+  }
+
+  send(ws, o) { try { ws.send(JSON.stringify(o)); } catch {} }
+  /** Änderungen verteilen – jede Verbindung bekommt ihre eigene Sicht (Tipps vor der Auflösung nur für den Host) */
+  broadcast(units, d) {
+    for (const ws of this.ctx.getWebSockets()) {
+      try {
+        if (ws.readyState !== 1) continue;
+        const att = ws.deserializeAttachment();
+        if (!att?.hi) continue;
+        ws.send(JSON.stringify({ t: 'w', u: units.map(s => [s.join('/'), d == null ? null : viewAt(d, s, att.uid)]) }));
+      } catch {}
+    }
+  }
+
+  async webSocketMessage(ws, raw) {
+    if (typeof raw !== 'string' || raw.length > MAX_MSG) return;
+    let m; try { m = JSON.parse(raw); } catch { return; }
+    if (!isObj(m)) return;
+    const att = ws.deserializeAttachment() || { uid: null, od: [] };
+    const key = (att.ip || '') + '|' + (att.uid || '');
+    if (m.t !== 'hello' && this.flood(ws, key)) return;
+    const d = await this.load();
+    if (m.t === 'hello') {
+      att.uid = m.key ? await geoUid(m.key) : null; att.od = []; att.hi = true;
+      if ((this.blocked.get((att.ip || '') + '|' + (att.uid || '')) || 0) > Date.now()) {
+        this.send(ws, { t: 'err', e: 'blocked' }); try { ws.close(CLOSE_SLOW, 'blocked'); } catch {} return;
+      }
+      ws.serializeAttachment(att);
+      this.send(ws, { t: 'hi', uid: att.uid, host: !!d && att.uid != null && d.host === att.uid, now: Date.now(), t0: isNum(m.t0) ? m.t0 : 0 });
+      this.send(ws, { t: 'doc', v: d ? viewAt(d, [], att.uid) : null });
+      if (!d) { try { ws.close(4404, 'gone'); } catch {} }
+      return;
+    }
+    const id = m.id, reply = e => this.send(ws, e ? { t: 'no', id, e } : { t: 'ok', id });
+    if (!d) return reply('gone');
+    if (m.t === 'set' || m.t === 'upd') {
+      reply(await this.write(att.uid, m.t === 'set' ? [[m.p, m.v]] : this.expand(m.p, m.v), att.ip || ''));
+      if (this.doc === null) this.closeAll();
+      return;
+    }
+    if (m.t === 'od') {
+      const segs = segsOf(m.p);
+      // „beim Trennen“ nur für den eigenen Spieler-Eintrag (z. B. on = false) – nicht für Tipps
+      if (!segs || segs[0] !== 'players' || this.allowed(att.uid, segs, d, d) !== true) return reply('denied');
+      att.od = att.od.filter(([p]) => p !== m.p).concat([[m.p, m.v ?? null]]).slice(-MAX_OD);
+      ws.serializeAttachment(att);
+      return reply();
+    }
+    if (m.t === 'odc') {
+      const p = typeof m.p === 'string' ? m.p.replace(/\/+$/, '') : '';
+      att.od = att.od.filter(([q]) => !(q === p || q.startsWith(p + '/')));
+      ws.serializeAttachment(att);
+      return reply();
+    }
+  }
+  expand(p, v) {
+    if (!isObj(v)) return null;
+    const base = segsOf(p) || [];
+    return Object.entries(v).map(([k, x]) => [[...base, ...(segsOf(k) || [])].join('/'), x]);
+  }
+  /** Darf uid hier schreiben? → true oder Fehlertext (vor = alter Stand, nach = neuer Stand) */
+  allowed(uid, segs, vor, nach, now = Date.now()) {
+    if (!uid || !vor) return 'denied';
+    if (vor.host === uid) return true;   // Host darf alles in seinem Raum (Prüfung des Ergebnisses folgt)
+    if (segs[1] !== uid) return 'denied';
+    if (segs[0] === 'players') {
+      // Punkte vergibt nur der Host – verlassen (ganzer Eintrag weg) darf man immer
+      if (nach?.players?.[uid] == null) return true;
+      const s0 = vor.players?.[uid]?.score ?? null, s1 = nach.players[uid].score ?? null;
+      return s0 === s1 ? true : 'denied';
+    }
+    if (segs[0] === 'guesses') {
+      if (!vor.players?.[uid]) return 'denied';                       // erst beitreten
+      if (vor.phase !== 'q' || !vor.q) return 'closed';
+      if (vor.guesses?.[uid]) return 'done';                         // ein Tipp je Runde, danach steht er
+      if (isNum(vor.q.until) && now > vor.q.until + GRACE_MS) return 'late';
+      const g = nach?.guesses?.[uid];
+      return g == null || g.n === vor.n ? true : 'invalid';
+    }
+    return 'denied';
+  }
+  /** Ein oder mehrere Pfade auf einmal ändern – ganz oder gar nicht */
+  async write(uid, list, ip = '') {
+    if (!Array.isArray(list) || !list.length || list.length > MAX_PATHS) return 'bad';
+    const vor = this.doc, now = Date.now();
+    let nach = clone(vor);
+    const units = new Map();
+    for (const [p, v] of list) {
+      const segs = segsOf(p);
+      if (!segs || segs.length > 6 || segs.some(s => !/^[\w.-]{1,40}$/.test(s) || s.startsWith('.'))) return 'bad';
+      nach = setAt(nach, segs, clean(v, now));
+      const u = unitOf(segs); units.set(u.join('/'), u);
+    }
+    for (const [p] of list) { const a = this.allowed(uid, segsOf(p), vor, nach, now); if (a !== true) return a; }
+    if (nach != null && (!isObj(nach) || !validDoc(nach, vor.host))) return 'invalid';
+    if (nach != null && JSON.stringify(nach).length > MAX_DOC) return 'size';
+    if (uid !== vor.host && !vor.players?.[uid] && nach?.players?.[uid]) {
+      if (vor.lock) return 'locked';
+      const t = (this.joinTimes.get(ip) || []).filter(x => now - x < 60e3);
+      if (t.length >= JOINS_PER_MIN) return 'many';
+      this.joinTimes.set(ip, t.concat(now));
+    }
+    this.doc = nach;
+    await this.save();
+    if (nach == null) { this.broadcast([[]], null); return null; }
+    // Phase gewechselt (z. B. Auflösung): Tipps neu verteilen – jetzt für alle sichtbar bzw. wieder verdeckt
+    if (vor.phase !== nach.phase && !units.has('')) units.set('guesses', ['guesses']);
+    this.broadcast(units.has('') ? [[]] : [...units.values()], nach);
+    return null;
+  }
+
+  async webSocketClose(ws) { this.rate.delete(ws); await this.dropped(ws); }
+  async webSocketError(ws) { this.rate.delete(ws); await this.dropped(ws); }
+  async dropped(ws) {
+    const att = ws.deserializeAttachment();
+    try { ws.close(1000); } catch {}
+    if (!att?.uid || !att.od?.length) return;
+    ws.serializeAttachment({ uid: att.uid, od: [] });
+    if (this.ctx.getWebSockets().some(o => o !== ws && o.readyState === 1 && o.deserializeAttachment()?.uid === att.uid)) return;
+    if (!(await this.load())) return;
+    for (const [p, v] of att.od) await this.write(att.uid, [[p, v]]);
+    if (this.doc === null) this.closeAll();
+  }
+  closeAll() { for (const ws of this.ctx.getWebSockets()) { try { ws.close(4404, 'gone'); } catch {} } }
+
+  async alarm() {
+    await this.load();
+    if (!this.doc) return this.ctx.storage.deleteAll();
+    const end = this.touched + IDLE;
+    if (Date.now() < end) { this.alarmSet = Date.now(); return this.ctx.storage.setAlarm(end); }
+    this.broadcast([[]], null);
+    this.closeAll();
+    this.doc = null; await this.ctx.storage.deleteAll();
+  }
+}

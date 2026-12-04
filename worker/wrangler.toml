@@ -35,3 +35,12 @@ class_name = "BingoRoom"
 [[migrations]]
 tag = "mb-v1"
 new_sqlite_classes = ["BingoRoom"]
+
+# Geo-Spiel (Pinfall) – Party-Räume: ein Raum je Party (Durable Object mit SQLite-Speicher), siehe geo-room.js
+[[durable_objects.bindings]]
+name = "GEO"
+class_name = "GeoRoom"
+
+[[migrations]]
+tag = "geo-v1"
+new_sqlite_classes = ["GeoRoom"]
