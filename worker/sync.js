@@ -522,6 +522,7 @@ async function bingo(path, request, env, json, origin) {
 // Eigene Antworten mit CORS (ALLOWED + lokales Geo-Spiel auf 8898), damit an ALLOWED nichts geändert werden muss.
 // Raum anlegen mit Content-Type text/plain: dann gibt es keine Vorab-Anfrage (OPTIONS), deren Antwort ALLOWED folgt.
 export { GeoRoom } from './geo-room.js';
+import { geoDaily } from './geo-daily.js';
 import { newGeoCode, geoUid } from './geo-room.js';
 const GEO_ROOMS_PER_DAY = 30;
 const GEO_ORIGINS = [...ALLOWED, 'http://127.0.0.1:8898', 'http://localhost:8898'];
@@ -577,6 +578,7 @@ export default {
     const path = new URL(request.url).pathname;
     if (path.startsWith('/enc/')) return encore(path, request, env, json, origin);
     if (path.startsWith('/mb/')) return bingo(path, request, env, json, origin);
+    if (path.startsWith('/geo/daily/')) return geoDaily(path, request);   // Daily als Datei (geo-daily.js)
     if (path.startsWith('/geo/')) return geo(path, request, env);
     const lb = path.match(/^\/lb\/(join|leave|score|high|streak|list|report)$/);
     if (lb) {
