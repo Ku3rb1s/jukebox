@@ -14,7 +14,8 @@ const store = {
 };
 
 /* ---------- Design: für alle Spiele gemeinsam ---------- */
-let theme = store.get('hub.theme') || store.get('mq.theme') || store.get('mb_settings')?.theme || 'graphit';
+// mq.theme zuerst: schreiben Jukebox UND Spiele, ist also immer der neueste Stand (hub.theme nur die Jukebox)
+let theme = store.get('mq.theme') || store.get('hub.theme') || store.get('mb_settings')?.theme || 'graphit';
 function applyTheme() {
   if (!THEMES.some(t => t[0] === theme)) theme = 'graphit';
   document.documentElement.dataset.theme = theme;
@@ -398,7 +399,9 @@ function renderSync() {
 function seenText(day) {
   if (!day) return '';
   const t = new Date().toISOString().slice(0, 10), y = new Date(Date.now() - 864e5).toISOString().slice(0, 10);
-  return day === t ? tx('Zuletzt heute') : day === y ? tx('Zuletzt gestern') : tx('Zuletzt am {d}', { d: new Date(day + 'T12:00:00').toLocaleDateString(LANG) });   // Mittag Ortszeit (sonst westlich von UTC einen Tag früher)
+  // Mittag Ortszeit (sonst westlich von UTC einen Tag früher)
+  const noon = new Date(day + 'T12:00:00');
+  return day === t ? tx('Zuletzt heute') : day === y ? tx('Zuletzt gestern') : tx('Zuletzt am {d}', { d: noon.toLocaleDateString(LANG) });
 }
 /* ---------- Code sichern ---------- */
 // Gemerkt pro Gerät: dieser Code wurde gesichert (Bild, Teilen, Kopieren oder selbst eingetippt). Sonst erinnert die Startseite.
@@ -467,7 +470,7 @@ Sync.onStatus(() => { if (!$('#syncInput') || document.activeElement !== $('#syn
 // Zurück aus einem Spiel (auch aus dem Zwischenspeicher des Browsers) oder anderer Tab: Stand neu zeigen
 // Design und Sprache können in einem Spiel geändert worden sein (gleicher Speicher) – nachziehen
 function syncLook() {
-  const t = store.get('hub.theme') || store.get('mq.theme') || theme;
+  const t = store.get('mq.theme') || store.get('hub.theme') || theme;
   if (t !== theme) { theme = t; applyTheme(); }
   const l = store.get('hub.lang') || store.get('mq.lang');
   if (l && l !== LANG && typeof setLang === 'function') setLang(l);
@@ -475,7 +478,7 @@ function syncLook() {
 addEventListener('pageshow', e => { if (e.persisted) { syncLook(); render(); } });
 document.addEventListener('visibilitychange', () => { if (!document.hidden) { syncLook(); render(); } });
 addEventListener('storage', e => { if (e.key && /^(mq|gr|oon|ot|hom|pr)\./.test(e.key)) render(); if (e.key && /\.(theme|lang)$/.test(e.key)) syncLook(); });
-addEventListener('jukebox-sync', () => { render(); if ($('#advSheet').open) AdventCal.render(); renderProfile(); theme = store.get('hub.theme') || store.get('mq.theme') || theme; applyTheme(); });
+addEventListener('jukebox-sync', () => { render(); if ($('#advSheet').open) AdventCal.render(); renderProfile(); theme = store.get('mq.theme') || store.get('hub.theme') || theme; applyTheme(); });
 // Link aus dem QR-Code: …/jukebox/#code=K7QM-2XD9-HF4P → Code eintragen (und aus der Adresszeile entfernen)
 {
   const m = location.hash.match(/code=([A-Za-z0-9-]{12,16})/);
