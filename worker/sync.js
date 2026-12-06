@@ -526,9 +526,11 @@ import { geoDaily } from './geo-daily.js';
 import { newGeoCode, geoUid } from './geo-room.js';
 const GEO_ROOMS_PER_DAY = 30;
 const GEO_ORIGINS = [...ALLOWED, 'http://127.0.0.1:8898', 'http://localhost:8898'];
+// Party im WLAN (Nutzer 6.12.2026): das Geo-Spiel vom Mac im Heimnetz (Handys, Fernseher) – nur private Adressen, nur Port 8898
+const geoLan = o => /^http:\/\/(192\.168\.\d{1,3}\.\d{1,3}|10\.\d{1,3}\.\d{1,3}\.\d{1,3}|172\.(1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3}|[a-z0-9-]+\.local):8898$/i.test(o);
 async function geo(path, request, env) {
   const origin = request.headers.get('Origin') || '';
-  const okOrigin = GEO_ORIGINS.includes(origin) || devOrigin(origin, env);
+  const okOrigin = GEO_ORIGINS.includes(origin) || devOrigin(origin, env) || geoLan(origin);
   const out = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { 'Access-Control-Allow-Origin': okOrigin ? origin : ALLOWED[0], 'Vary': 'Origin', 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
   if (path === '/geo/room') {
     if (request.method !== 'POST') return out({ error: 'method' }, 405);
