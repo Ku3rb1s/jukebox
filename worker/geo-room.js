@@ -32,6 +32,7 @@
 // Nachrichten vom Raum:
 //   w { u: [[pfad, wert], …] }   geänderte Teile, schon gefiltert für den Empfänger ('' = ganzer Raum, null = gelöscht)
 //   "pong" auf "ping" (automatisch) · err { e } kurz vor dem Schließen: full · slow · blocked · codes
+//   host { on }   ist der Host verbunden? – nach hello und wenn er kommt oder geht (ergänzt 6.12.2026, Audit G10)
 //
 // Bremsen gegen Missbrauch (geteiltes Gratis-Kontingent des Workers): dieselben wie bei Bingo, eigene Zähler (Präfix gox:).
 
@@ -261,6 +262,7 @@ export class GeoRoom {
       this.send(ws, { t: 'hi', uid: att.uid, host: !!d && att.uid != null && d.host === att.uid, now: Date.now(), t0: isNum(m.t0) ? m.t0 : 0 });
       this.send(ws, { t: 'doc', v: d ? viewAt(d, [], att.uid) : null });
       if (!d) { try { ws.close(4404, 'gone'); } catch {} }
+      else this.hostPresence(att.uid === d.host ? null : ws);   // G10 (6.12.2026): Host da? – an alle bzw. an den Neuen
       return;
     }
     const id = m.id, reply = e => this.send(ws, e ? { t: 'no', id, e } : { t: 'ok', id });
@@ -346,12 +348,24 @@ export class GeoRoom {
   async dropped(ws) {
     const att = ws.deserializeAttachment();
     try { ws.close(1000); } catch {}
+    if (att?.uid && att.hi && (await this.load())?.host === att.uid) this.hostPresence(null, ws);   // G10: Host weg → alle erfahren es
     if (!att?.uid || !att.od?.length) return;
     ws.serializeAttachment({ uid: att.uid, od: [] });
     if (this.ctx.getWebSockets().some(o => o !== ws && o.readyState === 1 && o.deserializeAttachment()?.uid === att.uid)) return;
     if (!(await this.load())) return;
     for (const [p, v] of att.od) await this.write(att.uid, [[p, v]]);
     if (this.doc === null) this.closeAll();
+  }
+  /** G10 (ergänzt 6.12.2026): { t: 'host', on } – ist der Host gerade verbunden? Nur an eine Verbindung (to) oder an alle.
+   *  without = Verbindung, die gerade schließt. Ältere Apps kennen 't: host' nicht und überspringen die Nachricht. */
+  hostPresence(to, without) {
+    const host = this.doc?.host;
+    if (!host) return;
+    const all = this.ctx.getWebSockets().filter(o => o !== without);
+    const on = all.some(o => { try { return o.readyState === 1 && o.deserializeAttachment()?.uid === host; } catch { return false; } });
+    for (const o of to ? [to] : all) {
+      try { if (o.readyState === 1 && o.deserializeAttachment()?.hi) o.send(JSON.stringify({ t: 'host', on })); } catch {}
+    }
   }
   closeAll() { for (const ws of this.ctx.getWebSockets()) { try { ws.close(4404, 'gone'); } catch {} } }
 
