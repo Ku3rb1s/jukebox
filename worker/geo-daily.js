@@ -19,6 +19,10 @@ export function geoDaily(path, request) {
   const rounds = DAILY.days?.[day];
   if (!rounds) return out({ error: 'missing' }, 404);
   const no = Math.round((t - Date.parse(DAILY.start + 'T12:00:00Z')) / DAY) + 1;
+  // Themen-Woche (KONZEPT 6e C, ergänzt 8.12.2026): `week` = { start (Montag), theme, task }, die Runde des Wochenthemas trägt `w: 1`.
+  // Ältere Web-/App-Stände lesen nur type/id und übersehen beides.
+  const mon = new Date(t - ((new Date(t).getUTCDay() + 6) % 7) * DAY).toISOString().slice(0, 10), wk = DAILY.weeks?.[mon];
+  const items = rounds.map(([type, id, w]) => (w === 'w' ? { type, id, w: 1 } : { type, id }));
   // eine Stunde im Zwischenspeicher – ein Tag ändert sich nach dem Bauen nicht mehr
-  return out({ v: DAILY.v, game: 'geo', day, no, items: rounds.map(([type, id]) => ({ type, id })) }, 200, 'public, max-age=3600');
+  return out({ v: DAILY.v, game: 'geo', day, no, items, ...(wk ? { week: { start: mon, theme: wk.theme, task: wk.task } } : {}) }, 200, 'public, max-age=3600');
 }
