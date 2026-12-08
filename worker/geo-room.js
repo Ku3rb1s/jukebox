@@ -27,6 +27,7 @@
 // Nachrichten an den Raum (JSON) – wie bei Bingo:
 //   hello { key?, t0 }                       → hi { uid, host, now, t0 } + doc { v }   (ohne key nur lesen, z. B. Fernseher)
 //   set { id, p, v } · upd { id, p, v: { "a/b": … } }   → ok { id } | no { id, e }   (v null = löschen, { ".sv": "timestamp" } = Server-Zeit)
+//   … upd/set des Hosts dürfen rn (Runde) und rid (Auflöse-ID, [\w-] ≤ 40) tragen: Auflösen nur einmal je Runde, sonst ok { id, dup } (O6, ergänzt 8.12.2026)
 //   od { id, p, v } (beim Trennen setzen) · odc { id, p } (abbrechen)   → ok/no
 // Fehler (e): bad · denied · invalid · size · locked · many · gone · closed (keine Fragephase) · late (Zeit um) · done (schon getippt)
 // Nachrichten vom Raum:
@@ -268,7 +269,12 @@ export class GeoRoom {
     const id = m.id, reply = e => this.send(ws, e ? { t: 'no', id, e } : { t: 'ok', id });
     if (!d) return reply('gone');
     if (m.t === 'set' || m.t === 'upd') {
+      // O6 (ergänzt 8.12.2026): jede Runde nur einmal auflösen – Doppeltes/Verspätetes nicht anwenden, Stand zurückschicken
+      if (att.uid && att.uid === d.host) await this.roundRec();
+      const once = this.once(att.uid, m.t === 'set' ? [[m.p, m.v]] : this.expand(m.p, m.v), d, m);
+      if (once) { this.send(ws, { t: 'w', u: [['', viewAt(this.doc, [], att.uid)]] }); return this.send(ws, { t: 'ok', id, dup: once }); }
       reply(await this.write(att.uid, m.t === 'set' ? [[m.p, m.v]] : this.expand(m.p, m.v), att.ip || ''));
+      if (att.uid && att.uid === d.host) await this.noteRound(m);   // O6: Runde offen/aufgelöst merken
       if (this.doc === null) this.closeAll();
       return;
     }
@@ -367,6 +373,67 @@ export class GeoRoom {
       try { if (o.readyState === 1 && o.deserializeAttachment()?.hi) o.send(JSON.stringify({ t: 'host', on })); } catch {}
     }
   }
+  // ---------- O6 (ergänzt 8.12.2026): eine Runde wird nur einmal aufgelöst ----------
+  // Der Host löst eine Runde mit einem upd { phase: 'rev', ans, res/…, players/…/score } auf; die Punkte bzw. der Duell-Schaden stehen
+  // als fertige Summen darin. Käme dasselbe Auflösen zweimal an (Wiederholung nach Timeout, alte Verbindung, zweites Gerät mit dem
+  // Host-Schlüssel), gäbe es alles doppelt. Neue Clients schicken dazu (außerhalb des Baums, ältere Worker übersehen es) rn = Runde und
+  // rid = Auflöse-ID. Ohne rn gilt die Runde im Raum (ältere Builds). Abgefangen wird mit ok { dup } + dem ganzen Stand für den Absender:
+  //   dup 'same'     – genau dieses Auflösen (gleiche rid) ist schon angewendet
+  //   dup 'resolved' – die Runde ist schon aufgelöst (andere oder keine rid)
+  //   dup 'stale'    – gehört zu einer anderen Runde (verspätet) bzw. eine Frage, die eine schon aufgelöste Runde wieder öffnen würde
+  // Gemerkt wird je Raum { n, st: 'open' | 'done', rid?, at } unter 'round' (nicht im Baum, den sieht niemand).
+  async roundRec() {
+    if (this.round === undefined) this.round = (await this.ctx.storage.get('round')) || null;
+    return this.round;
+  }
+  /** Phase und Runde, die diese Pfadliste schreiben würde (null = nicht gesetzt) */
+  static writes(list) {
+    let ph = null, n = null;
+    for (const [p, v] of Array.isArray(list) ? list : []) {
+      const s = segsOf(p);
+      if (!s) continue;
+      if (!s.length && isObj(v)) { if ('phase' in v) ph = v.phase; if ('n' in v) n = v.n; }
+      else if (s.length === 1 && s[0] === 'phase') ph = v;
+      else if (s.length === 1 && s[0] === 'n') n = v;
+    }
+    return { ph, n };
+  }
+  /** null = normal weiter; sonst Grund, warum diese Nachricht nicht angewendet wird */
+  once(uid, list, d, m) {
+    this.pend = null;
+    if (!uid || !d || uid !== d.host) return null;
+    const { ph, n } = GeoRoom.writes(list);
+    const rid = typeof m.rid === 'string' && /^[\w-]{1,40}$/.test(m.rid) ? m.rid : null;
+    if (ph === 'rev') {
+      const rn = isInt(m.rn, 0, 1000) ? m.rn : isInt(n, 0, 1000) ? n : d.n;
+      if (rn !== d.n) return 'stale';
+      if (d.phase !== 'q') {
+        if (d.phase !== 'rev') return 'stale';
+        return rid && this.round?.n === d.n && this.round?.rid === rid ? 'same' : 'resolved';
+      }
+      this.pend = { n: d.n, st: 'done', rid };
+      return null;
+    }
+    if (ph === 'q' && isInt(n, 0, 1000)) {
+      // eine neue Frage darf keine schon aufgelöste (oder ältere) Runde wieder öffnen; Neustart geht über die Lobby (n = 0)
+      if ((d.phase === 'rev' || d.phase === 'end') && n <= d.n) return 'stale';
+      if (d.phase === 'q' && n < d.n) return 'stale';
+      this.pend = { n, st: 'open' };
+    }
+    if (ph === 'lobby') this.pend = { n: 0, st: 'lobby' };
+    return null;
+  }
+  /** nach dem Schreiben: hat es geklappt, die Runde merken */
+  async noteRound(m) {
+    const p = this.pend; this.pend = null;
+    if (!p || !this.doc) return;
+    const hit = p.st === 'done' ? this.doc.phase === 'rev' && this.doc.n === p.n
+      : p.st === 'open' ? this.doc.phase === 'q' && this.doc.n === p.n : this.doc.phase === 'lobby';
+    if (!hit) return;
+    this.round = p.st === 'lobby' ? null : { n: p.n, st: p.st, ...(p.rid ? { rid: p.rid } : {}), at: Date.now() };
+    try { if (this.round) await this.ctx.storage.put('round', this.round); else await this.ctx.storage.delete('round'); } catch {}
+  }
+
   closeAll() { for (const ws of this.ctx.getWebSockets()) { try { ws.close(4404, 'gone'); } catch {} } }
 
   async alarm() {
