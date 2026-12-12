@@ -97,3 +97,22 @@ CREATE TABLE IF NOT EXISTS sync_alias (
   new TEXT NOT NULL,
   until INTEGER NOT NULL
 );
+
+-- pinorama: Spielernamen für die Game-Center-Bestenliste (geo-names.js, 12.12.2026). Nur mit Zustimmung in der App, geschrieben nur
+-- mit gültiger Game-Center-Identitätssignatur. pid = teamPlayerID, updated = letzte Namensänderung (Meldungen davor zählen nicht),
+-- seen = zuletzt gesendet (nach 400 Tagen gelöscht).
+CREATE TABLE IF NOT EXISTS geo_name (
+  pid TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  emoji TEXT NOT NULL,
+  color INTEGER NOT NULL,
+  updated INTEGER NOT NULL,
+  seen INTEGER NOT NULL
+);
+-- Meldungen: je Anschluss (tägliche Prüfsumme) einmal je Name; ab 3 seit der letzten Änderung ausgeblendet, nach 90 Tagen gelöscht
+CREATE TABLE IF NOT EXISTS geo_name_report (
+  pid TEXT NOT NULL,
+  reporter TEXT NOT NULL,
+  at INTEGER NOT NULL,
+  PRIMARY KEY (pid, reporter)
+);
