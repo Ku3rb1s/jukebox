@@ -116,3 +116,14 @@ CREATE TABLE IF NOT EXISTS geo_name_report (
   at INTEGER NOT NULL,
   PRIMARY KEY (pid, reporter)
 );
+
+-- pinorama: anonyme Schwierigkeit (geo-stat.js, 13.12.2026). Je Woche (Montag, UTC) und Ort die Zahl der Tipps je Abstandsklasse
+-- (b0 < 25 km … b8 > 3.200 km). Keine Spieler, keine Geräte, keine Zeiten. Nach 13 Wochen gelöscht.
+CREATE TABLE IF NOT EXISTS geo_stat (
+  week TEXT NOT NULL,
+  id TEXT NOT NULL,
+  b0 INTEGER NOT NULL DEFAULT 0, b1 INTEGER NOT NULL DEFAULT 0, b2 INTEGER NOT NULL DEFAULT 0,
+  b3 INTEGER NOT NULL DEFAULT 0, b4 INTEGER NOT NULL DEFAULT 0, b5 INTEGER NOT NULL DEFAULT 0,
+  b6 INTEGER NOT NULL DEFAULT 0, b7 INTEGER NOT NULL DEFAULT 0, b8 INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (week, id)
+);
