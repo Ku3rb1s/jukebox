@@ -14,9 +14,16 @@
 //     phase: 'lobby' | 'q' | 'rev' | 'end', n: Rundennummer,
 //     q:   { k: 'pin'|'draw', t: Name, h?: Hinweis, id?, until?: Server-Zeit ms, … flach, ohne lon/lat },
 //     ans: { lon?, lat?, id?, t?, h? }                    nur in Phase 'rev'/'end'
-//     players: { <uid>: { name, on?, joined?, score? } }   score schreibt nur der Host
-//     guesses: { <uid>: { n, lon, lat, at? } | { n, d: [x, y, x, y, …], at? } }   d = Zeichnung (Bildschirmpunkte)
+//     players: { <uid>: { name, on?, joined?, score?, look?, v? } }   v = Stand der App (Party.swift `PartyProto`), 2 = kann Pictionary   score schreibt nur der Host; look = Aussehen aus der App
+//              (Text ≤ 60 aus Buchstaben, Ziffern, . _ -, z. B. „14.17.rings.DE.wave.1“ – der Raum liest ihn nicht, ergänzt 7.12.2026)
+//     guesses: { <uid>: { n, lon, lat, at?, c? } | { n, d: [x, y, x, y, …], at? } }   d = Zeichnung (Bildschirmpunkte), c = aufgedeckte Detektiv-Hinweise (1–5)
 //     res:     { <uid>: { pts, km?, pct? } } }             Ergebnis der Runde, schreibt der Host bei der Auflösung
+//
+// Geo-Pictionary (ergänzt 13.12.2026, pinorama SPIELDESIGN.md Punkt 8 – nur hinzugefügt, alte Fragen/Tipps gelten wie bisher):
+//   q = { k: 'pict', t, by: <uid des Zeichners>, o1…o4: ISO3, until?, s? }   die vier Antworten sind öffentlich, die Lösung nicht
+//   players/<by>/sk = { n, d: [x, y, …] }   Live-Skizze des Zeichners, für alle sichtbar; nur er, nur in Phase 'q' der Runde n,
+//                                            bleibt zur Auflösung stehen, der Host löscht sie beim Rundenwechsel
+//   guesses/<uid> = { n, o: 1–4, at? }       gewählte Antwort (Zeichner: welches Land er zeichnet) – verdeckt wie jeder Tipp
 //
 // Wer wer ist: wie bei Bingo – geheimer Schlüssel je Gerät, uid = Prüfsumme (hier mit eigenem Präfix 'geo-uid|').
 // Wer den Raum anlegt, ist Host.
@@ -74,8 +81,14 @@ const isLon = v => isNum(v) && v >= -180 && v <= 180, isLat = v => isNum(v) && v
 const validFlat = (v, maxKeys = 20) => isObj(v) && Object.keys(v).length <= maxKeys
   && Object.values(v).every(x => isStr(x, 200) || isNum(x) || typeof x === 'boolean');
 /** Frage: flach, ohne Koordinaten (die Antwort gehört nicht in die Frage) */
+const isIso = v => typeof v === 'string' && /^[A-Z]{3}$/.test(v);
 function validQ(q) {
   if (!validFlat(q) || ['lon', 'lat', 'ans'].some(k => k in q)) return false;
+  if (q.k === 'pict') {   // Geo-Pictionary: Zeichner + vier verschiedene Länder
+    const o = [q.o1, q.o2, q.o3, q.o4];
+    return isStr(q.t, 80, 1) && isStr(q.by, 40, 1) && /^[\w-]+$/.test(q.by) && o.every(isIso) && new Set(o).size === 4
+      && (q.until == null || isNum(q.until)) && (q.id == null || isStr(q.id, 40));
+  }
   return (q.k === 'pin' || q.k === 'draw') && isStr(q.t, 80, 1) && (q.h == null || isStr(q.h, 120))
     && (q.id == null || isStr(q.id, 40)) && (q.until == null || isNum(q.until));
 }
@@ -83,14 +96,20 @@ function validAns(a) {
   return isObj(a) && only(a, ['lon', 'lat', 'id', 't', 'h']) && (a.lon == null || isLon(a.lon)) && (a.lat == null || isLat(a.lat))
     && (a.lon == null) === (a.lat == null) && ['id', 't', 'h'].every(k => a[k] == null || isStr(a[k], 120));
 }
+const validDraw = d => Array.isArray(d) && d.length >= 2 && d.length <= MAX_DRAW && d.length % 2 === 0 && d.every(x => isNum(x) && Math.abs(x) <= 10_000);
 function validPlayer(p) {
-  if (!isObj(p) || !only(p, ['name', 'on', 'joined', 'score'])) return false;
+  if (!isObj(p) || !only(p, ['name', 'on', 'joined', 'score', 'look', 'sk', 'v'])) return false;
+  if (p.v != null && !isInt(p.v, 1, 1000)) return false;   // Stand der App für Party-Spielarten (2 = kann Pictionary), ergänzt 13.12.2026
+  if (p.sk != null && !(isObj(p.sk) && only(p.sk, ['n', 'd']) && isInt(p.sk.n, 0, 1000) && validDraw(p.sk.d))) return false;   // Pictionary-Skizze
   return isStr(p.name, 24, 1) && (p.on == null || typeof p.on === 'boolean')
-    && (p.joined == null || isNum(p.joined)) && (p.score == null || isInt(p.score, 0, 10_000_000));
+    && (p.joined == null || isNum(p.joined)) && (p.score == null || isInt(p.score, 0, 10_000_000))
+    && (p.look == null || (isStr(p.look, 60) && /^[\w.-]*$/.test(p.look)));   // Aussehen aus der App (Level, Farbe, Muster …), ergänzt 7.12.2026
 }
-function validGuess(g, n) {
-  if (!isObj(g) || !only(g, ['n', 'lon', 'lat', 'd', 'at']) || g.n !== n) return false;
+function validGuess(g, n, q) {
+  if (!isObj(g) || !only(g, ['n', 'lon', 'lat', 'd', 'at', 'c', 'o']) || g.n !== n) return false;
   if (g.at != null && !isNum(g.at)) return false;
+  if (g.o != null || q?.k === 'pict') return q?.k === 'pict' && isInt(g.o, 1, 4) && only(g, ['n', 'o', 'at']);   // Pictionary: nur Auswahl
+  if (g.c != null && !isInt(g.c, 1, 5)) return false;   // Geo-Detektiv: so viele Hinweise hatte der Spieler aufgedeckt (6.12.2026)
   if (g.d != null) return g.lon == null && g.lat == null && Array.isArray(g.d) && g.d.length >= 6 && g.d.length <= MAX_DRAW
     && g.d.length % 2 === 0 && g.d.every(x => isNum(x) && Math.abs(x) <= 10_000);
   return isLon(g.lon) && isLat(g.lat);
@@ -116,8 +135,10 @@ function validDoc(d, host) {
   // Antwort erst bei der Auflösung – so landet sie nie vorher beim Server (und damit bei niemandem sonst)
   if (d.ans != null && (!(d.phase === 'rev' || d.phase === 'end') || !validAns(d.ans))) return false;
   if (d.players != null && !validMap(d.players, MAXP, validPlayer)) return false;
+  // Pictionary-Skizze nur beim Zeichner der laufenden Runde (neue Runde → Host löscht sie im selben Schritt)
+  if (d.players != null && Object.entries(d.players).some(([id, p]) => p.sk != null && !(d.q?.k === 'pict' && d.q.by === id && p.sk.n === (d.n ?? 0)))) return false;
   // Tipps gehören immer zur laufenden Runde: neue Runde → Host löscht guesses im selben Schritt
-  if (d.guesses != null && !validMap(d.guesses, MAXP, g => validGuess(g, d.n ?? 0))) return false;
+  if (d.guesses != null && !validMap(d.guesses, MAXP, g => validGuess(g, d.n ?? 0, d.q))) return false;
   if (d.res != null && !validMap(d.res, MAXP, validRes)) return false;
   return true;
 }
@@ -307,7 +328,13 @@ export class GeoRoom {
       // Punkte vergibt nur der Host – verlassen (ganzer Eintrag weg) darf man immer
       if (nach?.players?.[uid] == null) return true;
       const s0 = vor.players?.[uid]?.score ?? null, s1 = nach.players[uid].score ?? null;
-      return s0 === s1 ? true : 'denied';
+      if (s0 !== s1) return 'denied';
+      // Pictionary-Skizze ändern: nur in der Fragephase und in der Zeit (wer sie haben darf, prüft validDoc)
+      if (JSON.stringify(vor.players?.[uid]?.sk ?? null) !== JSON.stringify(nach.players[uid].sk ?? null)) {
+        if (vor.phase !== 'q' || !vor.q) return 'closed';
+        if (isNum(vor.q.until) && now > vor.q.until + GRACE_MS) return 'late';
+      }
+      return true;
     }
     if (segs[0] === 'guesses') {
       if (!vor.players?.[uid]) return 'denied';                       // erst beitreten

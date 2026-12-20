@@ -52,6 +52,14 @@ ok(await pa.send('od', `players/${pa.uid}/on`, false) === 'ok', 'Lisa: „beim T
 ok(await pa.send('od', `guesses/${pa.uid}`, { n: 1, lon: 1, lat: 1 }) === 'denied', '„beim Trennen“ für Tipps abgelehnt');
 ok(await pa.send('set', `players/${pa.uid}/score`, 9999) === 'denied', 'Lisa darf sich keine Punkte geben');
 ok(await pa.send('set', `players/${pb.uid}/name`, 'Doof') === 'denied', 'Lisa darf Max nicht umbenennen');
+ok(await pa.send('set', `players/${pa.uid}/look`, '14.17.rings.DE.wave.1') === 'ok', 'Lisa setzt ihr Aussehen (look)');
+ok(await pa.send('set', `players/${pa.uid}/look`, '<b>x</b>') === 'invalid', 'look mit fremden Zeichen abgelehnt');
+ok(await pa.send('set', `players/${pa.uid}/look`, 'x'.repeat(61)) === 'invalid', 'zu langes look abgelehnt');
+ok(await pa.send('set', `players/${pb.uid}/look`, '1.0.plain.-.plain.0') === 'denied', 'Lisa darf Max’ Aussehen nicht ändern');
+ok(await pa.send('set', `players/${pa.uid}/v`, 2) === 'ok', 'Lisa meldet ihren App-Stand (v = 2)');
+ok(await pa.send('set', `players/${pa.uid}/v`, 0) === 'invalid', 'v = 0 abgelehnt');
+ok(await pa.send('set', `players/${pa.uid}/v`, 'neu') === 'invalid', 'v als Text abgelehnt');
+ok(await pa.send('set', `players/${pb.uid}/v`, 2) === 'denied', 'Lisa darf Max’ App-Stand nicht setzen');
 ok(await pa.send('set', 'phase', 'q') === 'denied', 'Mitspielerin darf die Runde nicht starten');
 ok(await tv.send('set', 'players/x', { name: 'TV' }) === 'denied', 'Fernseher darf nichts schreiben');
 ok(await pa.send('set', `guesses/${pa.uid}`, { n: 0, lon: 1, lat: 1 }) === 'closed', 'vor der ersten Frage kein Tipp');
@@ -69,9 +77,11 @@ ok(await pa.send('set', `guesses/${pa.uid}`, { n: 1, lon: 10, lat: 50 }) === 'do
 ok(await pb.send('set', `guesses/${pa.uid}`, { n: 1, lon: 0, lat: 0 }) === 'denied', 'Max darf nicht für Lisa tippen');
 ok(await pb.send('set', `guesses/${pb.uid}`, { n: 7, lon: 0, lat: 0 }) === 'invalid', 'Tipp für falsche Runde abgelehnt');
 ok(await pb.send('set', `guesses/${pb.uid}`, { n: 1, lon: 200, lat: 0 }) === 'invalid', 'Tipp außerhalb der Welt abgelehnt');
+ok(await pb.send('set', `guesses/${pb.uid}`, { n: 1, lon: 0, lat: 0, c: 6 }) === 'invalid', 'Detektiv: mehr als 5 Hinweise abgelehnt');
+ok(await pb.send('set', `guesses/${pb.uid}`, { n: 1, lon: 0, lat: 0, c: 1.5 }) === 'invalid', 'Detektiv: Hinweiszahl muss ganz sein');
 const outsider = client(code, key()); await outsider.opened;
 ok(await outsider.send('set', `guesses/${outsider.uid}`, { n: 1, lon: 1, lat: 1 }) === 'denied', 'ohne Beitritt kein Tipp');
-ok(await pb.send('set', `guesses/${pb.uid}`, { n: 1, lon: MAX, lat: 48.8 }) === 'ok', 'Max tippt');
+ok(await pb.send('set', `guesses/${pb.uid}`, { n: 1, lon: MAX, lat: 48.8, c: 3 }) === 'ok', 'Max tippt (mit Detektiv-Hinweiszahl)');
 await sleep(150);
 
 // Wer sieht was vor der Auflösung?
@@ -112,6 +122,32 @@ ok(await pb.send('set', `guesses/${pb.uid}`, { n: 2, d: [1, 2, 3], lon: 1, lat: 
 await sleep(100);
 ok(seenAt(pb, `guesses/${pa.uid}`).at(-1) === true, 'Max sieht Lisas Zeichnung nicht vor der Auflösung');
 ok(seenAt(host, `guesses/${pa.uid}`).at(-1)?.d?.length === 120, 'Host bekommt Lisas Zeichnung');
+
+// ---------- Runde 3: Geo-Pictionary (ergänzt 13.12.2026) ----------
+const PQ = { k: 'pict', t: 'Geo-Pictionary', by: pa.uid, o1: 'DEU', o2: 'AUT', o3: 'CHE', o4: 'POL', until: Date.now() + 30_000, s: 30 };
+ok(await host.send('upd', '', { n: 3, phase: 'q', q: { ...PQ, o4: 'DEU' }, guesses: null }) === 'invalid', 'Pictionary: doppelte Antwort abgelehnt');
+ok(await host.send('upd', '', { n: 3, phase: 'q', q: { ...PQ, o2: 'Österreich' }, guesses: null }) === 'invalid', 'Pictionary: Antwort muss ISO3 sein');
+ok(await pb.send('set', `players/${pb.uid}/sk`, { n: 2, d: [1, 2] }) === 'invalid', 'Skizze ohne Pictionary-Frage abgelehnt');
+ok(await host.send('upd', '', { n: 3, phase: 'q', q: PQ, guesses: null, ans: null, res: null }) === 'ok', 'Host stellt Pictionary-Frage (Lisa zeichnet)');
+ok(await pa.send('set', `guesses/${pa.uid}`, { n: 3, o: 2 }) === 'ok', 'Lisa wählt verdeckt ihr Land (Österreich)');
+ok(await pa.send('set', `players/${pa.uid}/sk`, { n: 3, d: [10, 20, 30, 40] }) === 'ok', 'Lisa schickt ihre Skizze');
+ok(await pa.send('set', `players/${pa.uid}/sk`, { n: 3, d: [10, 20, 30, 40, 50, 60] }) === 'ok', 'Lisa schickt die gewachsene Skizze');
+ok(await pb.send('set', `players/${pb.uid}/sk`, { n: 3, d: [1, 2] }) === 'invalid', 'Max (nicht Zeichner) darf keine Skizze schreiben');
+ok(await pa.send('set', `players/${pa.uid}/sk`, { n: 3, d: Array(900).fill(1) }) === 'invalid', 'zu große Skizze abgelehnt');
+ok(await pa.send('set', `players/${pa.uid}/sk`, { n: 2, d: [1, 2] }) === 'invalid', 'Skizze für falsche Runde abgelehnt');
+ok(await pb.send('set', `guesses/${pb.uid}`, { n: 3, lon: 1, lat: 1 }) === 'invalid', 'Pictionary: Ort statt Auswahl abgelehnt');
+ok(await pb.send('set', `guesses/${pb.uid}`, { n: 3, o: 5 }) === 'invalid', 'Pictionary: Auswahl 5 abgelehnt');
+ok(await pb.send('set', `guesses/${pb.uid}`, { n: 3, o: 2, lon: 1, lat: 1 }) === 'invalid', 'Pictionary: Auswahl mit Koordinaten gemischt abgelehnt');
+ok(await pb.send('set', `guesses/${pb.uid}`, { n: 3, o: 2, at: { '.sv': 'timestamp' } }) === 'ok', 'Max rät Österreich');
+await sleep(150);
+ok(seenAt(pb, `players/${pa.uid}`).some(p => p?.sk?.d?.length === 6) || seenAt(pb, `players/${pa.uid}/sk`).some(x => x?.d?.length === 6), 'Max sieht Lisas Skizze live');
+ok(seenAt(tv, `players/${pa.uid}`).some(p => p?.sk) || seenAt(tv, `players/${pa.uid}/sk`).length > 0, 'Fernseher sieht die Skizze live');
+ok(seenAt(pb, `guesses/${pa.uid}`).at(-1) === true, 'Max sieht Lisas Wahl (die Lösung) nicht');
+ok(seenAt(host, `guesses/${pa.uid}`).some(g => g?.o === 2), 'Host kennt Lisas Wahl');
+ok(await host.send('upd', '', { phase: 'rev', ans: { id: 'AUT', t: 'Österreich' }, [`res/${pb.uid}`]: { pts: 940 } }) === 'ok', 'Host löst Pictionary auf (Skizze bleibt stehen)');
+ok(await pa.send('set', `players/${pa.uid}/sk`, { n: 3, d: [1, 2] }) === 'closed', 'nach der Auflösung keine Skizze mehr');
+ok(await host.send('upd', '', { n: 4, phase: 'q', q: { k: 'pin', t: 'Rom' }, guesses: null, ans: null, res: null }) === 'invalid', 'neue Runde ohne Löschen der Skizze abgelehnt');
+ok(await host.send('upd', '', { n: 4, phase: 'q', q: { k: 'pin', t: 'Rom' }, guesses: null, ans: null, res: null, [`players/${pa.uid}/sk`]: null }) === 'ok', 'neue Runde mit gelöschter Skizze');
 
 // ---------- Schließen, Verlassen, Angriffe ----------
 ok(await host.send('set', 'lock', true) === 'ok', 'Host schließt den Raum');
