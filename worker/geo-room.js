@@ -41,11 +41,12 @@
 //   hello { key?, t0 }                       → hi { uid, host, now, t0 } + doc { v }   (ohne key nur lesen, z. B. Fernseher)
 //   set { id, p, v } · upd { id, p, v: { "a/b": … } }   → ok { id } | no { id, e }   (v null = löschen, { ".sv": "timestamp" } = Server-Zeit)
 //   … upd/set des Hosts dürfen rn (Runde) und rid (Auflöse-ID, [\w-] ≤ 40) tragen: Auflösen nur einmal je Runde, sonst ok { id, dup } (O6, ergänzt 8.12.2026)
+//   kick { id, p: <uid> }   nur der Host: Spieler samt Tipp und Ergebnis weg, seine Verbindungen zu, kommt in diesen Raum nicht zurück → ok/no (ergänzt 25.12.2026)
 //   od { id, p, v } (beim Trennen setzen) · odc { id, p } (abbrechen)   → ok/no
 // Fehler (e): bad · denied · invalid · size · locked · many · gone · closed (keine Fragephase) · late (Zeit um) · done (schon getippt)
 // Nachrichten vom Raum:
 //   w { u: [[pfad, wert], …] }   geänderte Teile, schon gefiltert für den Empfänger ('' = ganzer Raum, null = gelöscht)
-//   "pong" auf "ping" (automatisch) · err { e } kurz vor dem Schließen: full · slow · blocked · codes
+//   "pong" auf "ping" (automatisch) · err { e } kurz vor dem Schließen: full · slow · blocked · codes · kicked (danach wie „Raum weg“, das verstehen auch ältere Apps)
 //   host { on }   ist der Host verbunden? – nach hello und wenn er kommt oder geht (ergänzt 6.12.2026, Audit G10)
 //
 // Bremsen gegen Missbrauch (geteiltes Gratis-Kontingent des Workers): dieselben wie bei Bingo, eigene Zähler (Präfix gox:).
@@ -65,6 +66,10 @@ const JOINS_PER_MIN = 40;
 const MISS_PER_HOUR = 30;
 const MAX_PATHS = 3 * MAXP + 20;  // neue Runde: guesses + res + Punkte aller Spieler in einem Schritt
 export const CLOSE_SLOW = 4429, CLOSE_FULL = 4409;
+
+/** Wortfilter für Namen (ergänzt 25.12.2026): sync.js setzt hier die Prüfung der Bestenliste ein. Gilt für Gäste, die beitreten oder sich umbenennen */
+let nameOK = () => true;
+export const useGeoNameFilter = f => { nameOK = f; };
 
 export const newGeoCode = () => Array.from(crypto.getRandomValues(new Uint8Array(4)), b => ALPH[b % ALPH.length]).join('');
 /** uid aus dem geheimen Schlüssel des Geräts */
@@ -217,12 +222,13 @@ export class GeoRoom {
       const raw = await this.ctx.storage.get('doc');
       this.doc = raw ? JSON.parse(raw) : null;
       this.touched = (await this.ctx.storage.get('touched')) || 0;
+      this.ban = new Set((await this.ctx.storage.get('ban')) || []);   // Entfernte (uid), gilt so lange wie der Raum
     }
     return this.doc;
   }
   async save() {
     const now = Date.now();
-    if (this.doc == null) { await this.ctx.storage.deleteAll(); this.touched = 0; return; }
+    if (this.doc == null) { await this.ctx.storage.deleteAll(); this.touched = 0; this.ban = new Set(); return; }
     const first = !this.touched;
     this.touched = now;
     await this.ctx.storage.put({ doc: JSON.stringify(this.doc), touched: now });
@@ -302,6 +308,7 @@ export class GeoRoom {
       }
       ws.serializeAttachment(att);
       this.send(ws, { t: 'hi', uid: att.uid, host: !!d && att.uid != null && d.host === att.uid, now: Date.now(), t0: isNum(m.t0) ? m.t0 : 0 });
+      if (d && this.banned(att.uid)) return this.turnAway(ws);
       this.send(ws, { t: 'doc', v: d ? viewAt(d, [], att.uid) : null });
       if (!d) { try { ws.close(4404, 'gone'); } catch {} }
       else this.hostPresence(att.uid === d.host ? null : ws);   // G10 (6.12.2026): Host da? – an alle bzw. an den Neuen
@@ -309,6 +316,8 @@ export class GeoRoom {
     }
     const id = m.id, reply = e => this.send(ws, e ? { t: 'no', id, e } : { t: 'ok', id });
     if (!d) return reply('gone');
+    if (this.banned(att.uid)) return reply('denied');
+    if (m.t === 'kick') return reply(await this.kick(att.uid, m.p));
     if (m.t === 'set' || m.t === 'upd') {
       // O6 (ergänzt 8.12.2026): jede Runde nur einmal auflösen – Doppeltes/Verspätetes nicht anwenden, Stand zurückschicken
       if (att.uid && att.uid === d.host) await this.roundRec();
@@ -333,6 +342,26 @@ export class GeoRoom {
       ws.serializeAttachment(att);
       return reply();
     }
+  }
+  // ---------- Entfernen durch den Host (ergänzt 25.12.2026) ----------
+  banned(uid) { return !!uid && !!this.ban?.has(uid); }
+  /** Verbindung eines Entfernten beenden. „kicked“ kennen nur neue Apps, für ältere ist der Raum einfach weg (doc null) */
+  turnAway(ws) {
+    this.send(ws, { t: 'err', e: 'kicked' });
+    this.send(ws, { t: 'doc', v: null });
+    try { ws.serializeAttachment({ ...ws.deserializeAttachment(), od: [], hi: false }); ws.close(4404, 'kicked'); } catch {}
+  }
+  async kick(uid, who) {
+    const d = this.doc;
+    if (!uid || d.host !== uid) return 'denied';
+    if (typeof who !== 'string' || !idOk(who) || BAD_KEY.has(who) || who === uid || !d.players?.[who]) return 'bad';
+    const ban = new Set(this.ban).add(who);
+    await this.ctx.storage.put('ban', [...ban]);
+    this.ban = ban;
+    const e = await this.write(uid, [[`players/${who}`, null], [`guesses/${who}`, null], [`res/${who}`, null]]);
+    if (e) return e;
+    for (const o of this.ctx.getWebSockets()) { try { if (o.deserializeAttachment()?.uid === who) this.turnAway(o); } catch {} }
+    return null;
   }
   expand(p, v) {
     if (!isObj(v)) return null;
@@ -381,6 +410,7 @@ export class GeoRoom {
     for (const [p] of list) { const a = this.allowed(uid, segsOf(p), vor, nach, now); if (a !== true) return a; }
     if (nach != null && (!isObj(nach) || !validDoc(nach, vor.host))) return 'invalid';
     if (nach != null && JSON.stringify(nach).length > MAX_DOC) return 'size';
+    if (uid !== vor.host && nach?.players?.[uid] && nach.players[uid].name !== vor.players?.[uid]?.name && !nameOK(nach.players[uid].name)) return 'invalid';
     if (uid !== vor.host && !vor.players?.[uid] && nach?.players?.[uid]) {
       if (vor.lock) return 'locked';
       const t = (this.joinTimes.get(ip) || []).filter(x => now - x < 60e3);
@@ -490,6 +520,6 @@ export class GeoRoom {
     if (Date.now() < end) { this.alarmSet = Date.now(); return this.ctx.storage.setAlarm(end); }
     this.broadcast([[]], null);
     this.closeAll();
-    this.doc = null; await this.ctx.storage.deleteAll();
+    this.doc = null; this.ban = new Set(); await this.ctx.storage.deleteAll();
   }
 }

@@ -524,6 +524,8 @@ async function bingo(path, request, env, json, origin) {
 export { GeoRoom } from './geo-room.js';
 import { geoDaily } from './geo-daily.js';
 import { newGeoCode, geoUid } from './geo-room.js';
+import { useGeoNameFilter } from './geo-room.js';
+useGeoNameFilter(n => [...String(n).trim()].length < 2 || cleanName(n) !== null);   // Party: Namen wie in der Bestenliste, ein einzelnes Zeichen bleibt erlaubt
 import { geoNames, geoNamesCleanup } from './geo-names.js';
 import { geoStat, geoStatCleanup } from './geo-stat.js';
 import { geoContent } from './geo-content.js';
