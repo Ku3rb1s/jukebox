@@ -527,6 +527,7 @@ import { newGeoCode, geoUid } from './geo-room.js';
 import { geoNames, geoNamesCleanup } from './geo-names.js';
 import { geoStat, geoStatCleanup } from './geo-stat.js';
 import { geoContent } from './geo-content.js';
+import { geoAurora } from './geo-aurora.js';
 import { geoFlags } from './geo-flags.js';
 const GEO_ROOMS_PER_DAY = 30;
 const GEO_ORIGINS = [...ALLOWED, 'http://127.0.0.1:8898', 'http://localhost:8898'];
@@ -589,6 +590,7 @@ export default {
     if (path === '/geo/stat' || path === '/geo/diff') return geoStat(path, request, env, { ipKey, bump });   // anonyme Schwierigkeit (geo-stat.js, 13.12.2026)
     if (path.startsWith('/geo/content/')) return geoContent(path, request);   // Inhalts-Pakete (geo-content.js, Paket 7)
     if (path === '/geo/flags') return geoFlags(path, request);   // Ein-/Ausschalter je Funktion (geo-flags.js, 13.12.2026)
+    if (path === '/geo/aurora') return geoAurora(request);   // Polarlicht-Karte von NOAA, zwischengespeichert (geo-aurora.js, 25.12.2026)
     if (path.startsWith('/geo/')) return geo(path, request, env);
     const lb = path.match(/^\/lb\/(join|leave|score|high|streak|list|report)$/);
     if (lb) {
