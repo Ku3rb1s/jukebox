@@ -25,6 +25,12 @@
 //                                            bleibt zur Auflösung stehen, der Host löscht sie beim Rundenwechsel
 //   guesses/<uid> = { n, o: 1–4, at? }       gewählte Antwort (Zeichner: welches Land er zeichnet) – verdeckt wie jeder Tipp
 //
+// Flaggen-Quiz und Länder-Größen (ergänzt 24.12.2026 – nur hinzugefügt, alle bisherigen Fragen/Tipps gelten unverändert):
+//   q = { k: 'quiz', ty: 'flagquiz', t, m: 'flag'|'land', id: ISO3, o1…o4: ISO3, t0, until?, s? }
+//   q = { k: 'quiz', ty: 'sizes', t, m: 'bigger'|'trap'|'stretch', id, o1, o2: ISO3, t0, until?, s? }
+//   guesses/<uid> = { n, o: 1–4 (sizes: 1–2), at?, c?: 1 }   c = ohne Zeitdruck (VoiceOver)
+//   guesses/<uid> = { n, f: 0,001–1000, at? }                 nur 'stretch': geschätzte ÷ echte Fläche
+//
 // Wer wer ist: wie bei Bingo – geheimer Schlüssel je Gerät, uid = Prüfsumme (hier mit eigenem Präfix 'geo-uid|').
 // Wer den Raum anlegt, ist Host.
 //
@@ -82,6 +88,14 @@ const validFlat = (v, maxKeys = 20) => isObj(v) && Object.keys(v).length <= maxK
   && Object.values(v).every(x => isStr(x, 200) || isNum(x) || typeof x === 'boolean');
 /** Frage: flach, ohne Koordinaten (die Antwort gehört nicht in die Frage) */
 const isIso = v => typeof v === 'string' && /^[A-Z]{3}$/.test(v);
+const QUIZ = { flagquiz: ['flag', 'land'], sizes: ['bigger', 'trap', 'stretch'] };
+/** Flaggen-Quiz (vier Antworten) und Länder-Größen (zwei Länder), ergänzt 24.12.2026 */
+function validQuiz(q) {
+  if (!Object.hasOwn(QUIZ, q.ty) || !QUIZ[q.ty].includes(q.m)) return false;
+  const o = q.ty === 'sizes' ? [q.o1, q.o2] : [q.o1, q.o2, q.o3, q.o4];
+  return isStr(q.t, 80, 1) && isStr(q.id, 40, 1) && isNum(q.t0) && (q.until == null || isNum(q.until))
+    && o.every(isIso) && new Set(o).size === o.length && (q.ty !== 'sizes' || (q.o3 == null && q.o4 == null));
+}
 function validQ(q) {
   if (!validFlat(q) || ['lon', 'lat', 'ans'].some(k => k in q)) return false;
   if (q.k === 'pict') {   // Geo-Pictionary: Zeichner + vier verschiedene Länder
@@ -89,6 +103,7 @@ function validQ(q) {
     return isStr(q.t, 80, 1) && isStr(q.by, 40, 1) && /^[\w-]+$/.test(q.by) && o.every(isIso) && new Set(o).size === 4
       && (q.until == null || isNum(q.until)) && (q.id == null || isStr(q.id, 40));
   }
+  if (q.k === 'quiz') return validQuiz(q);
   return (q.k === 'pin' || q.k === 'draw') && isStr(q.t, 80, 1) && (q.h == null || isStr(q.h, 120))
     && (q.id == null || isStr(q.id, 40)) && (q.until == null || isNum(q.until));
 }
@@ -106,8 +121,13 @@ function validPlayer(p) {
     && (p.look == null || (isStr(p.look, 60) && /^[\w.-]*$/.test(p.look)));   // Aussehen aus der App (Level, Farbe, Muster …), ergänzt 7.12.2026
 }
 function validGuess(g, n, q) {
-  if (!isObj(g) || !only(g, ['n', 'lon', 'lat', 'd', 'at', 'c', 'o']) || g.n !== n) return false;
+  if (!isObj(g) || !only(g, ['n', 'lon', 'lat', 'd', 'at', 'c', 'o', 'f']) || g.n !== n) return false;
   if (g.at != null && !isNum(g.at)) return false;
+  if (q?.k === 'quiz') {   // Flaggen-Quiz, Länder-Größen (24.12.2026)
+    if (q.m === 'stretch') return only(g, ['n', 'f', 'at']) && isNum(g.f) && g.f >= 0.001 && g.f <= 1000;
+    return only(g, ['n', 'o', 'at', 'c']) && isInt(g.o, 1, q.ty === 'sizes' ? 2 : 4) && (g.c == null || g.c === 1);
+  }
+  if (g.f != null) return false;
   if (g.o != null || q?.k === 'pict') return q?.k === 'pict' && isInt(g.o, 1, 4) && only(g, ['n', 'o', 'at']);   // Pictionary: nur Auswahl
   if (g.c != null && !isInt(g.c, 1, 5)) return false;   // Geo-Detektiv: so viele Hinweise hatte der Spieler aufgedeckt (6.12.2026)
   if (g.d != null) return g.lon == null && g.lat == null && Array.isArray(g.d) && g.d.length >= 6 && g.d.length <= MAX_DRAW

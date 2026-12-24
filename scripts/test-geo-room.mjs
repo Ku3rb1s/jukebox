@@ -159,6 +159,45 @@ ok(await pa.send('set', `players/${pa.uid}`, null) === 'ok', 'Lisa verlässt den
 ok(await host.send('set', `players/${pb.uid}`, null) === 'ok', 'Host entfernt Max');
 
 // ---------- Bremse gegen Nachrichten-Flut ----------
+// ---------- Flaggen-Quiz und Länder-Größen (24.12.2026) ----------
+{
+  const k = key(), made = await (await fetch(B + '/geo/room', { method: 'POST', headers: { 'Content-Type': 'text/plain', Origin: ORIGIN }, body: JSON.stringify({ key: k }) })).json();
+  const h = client(made.code, k), a = client(made.code, key()), b = client(made.code, key());
+  await Promise.all([h.opened, a.opened, b.opened]);
+  await a.send('set', `players/${a.uid}`, { name: 'Lisa', on: true }); await b.send('set', `players/${b.uid}`, { name: 'Max', on: true });
+  const ask = (n, q) => h.send('upd', '', { phase: 'q', n, q, ans: null, guesses: null, res: null });
+  const rev = (n, id) => h.send('upd', '', { phase: 'rev', ans: { id, t: 'x' }, [`res/${a.uid}`]: { pts: 875 } });
+  const F = { k: 'quiz', ty: 'flagquiz', m: 'flag', t: 'Flaggen-Quiz', id: 'SEN', o1: 'MLI', o2: 'SEN', o3: 'GIN', o4: 'CMR', t0: Date.now(), until: Date.now() + 15_000, s: 15 };
+  const S = { k: 'quiz', ty: 'sizes', m: 'bigger', t: 'Länder-Größen', id: 'DZA-FRA', o1: 'DZA', o2: 'FRA', t0: Date.now(), until: Date.now() + 15_000, s: 15 };
+  for (const [q, why] of [[{ ...F, o4: 'SEN' }, 'doppelte Antwort'], [{ ...F, o4: null }, 'nur drei Antworten'], [{ ...F, o1: 'mali' }, 'falsches Länderkürzel'],
+    [{ ...F, ty: 'toString' }, 'unbekannte Art'], [{ ...F, m: 'stretch' }, 'Art passt nicht'], [{ ...F, lon: 1, lat: 1 }, 'Koordinaten'], [{ ...S, o3: 'ESP' }, 'drittes Land']])
+    ok(await ask(1, q) === 'invalid', 'Quiz-Frage abgelehnt: ' + why);
+  ok(await a.send('upd', '', { phase: 'q', n: 1, q: F }) === 'denied', 'Mitspielerin darf keine Quiz-Frage stellen');
+  ok(await ask(1, F) === 'ok', 'Flaggen-Frage gestellt');
+  for (const g of [{ n: 1, o: 0 }, { n: 1, o: 5 }, { n: 1, o: 1.5 }, { n: 1, f: 1 }, { n: 1, lon: 1, lat: 1 }, { n: 1, o: 2, c: 3 }, { n: 1, d: [1, 1, 2, 2, 3, 3] }, { n: 2, o: 2 }])
+    ok(await a.send('set', `guesses/${a.uid}`, g) === 'invalid', 'Quiz-Tipp abgelehnt: ' + JSON.stringify(g));
+  ok(await a.send('set', `guesses/${a.uid}`, { n: 1, o: 2, at: { '.sv': 'timestamp' } }) === 'ok', 'Lisa wählt Antwort 2');
+  ok(await a.send('set', `guesses/${a.uid}`, { n: 1, o: 1 }) === 'done', 'zweite Antwort abgelehnt');
+  ok(await b.send('set', `guesses/${b.uid}`, { n: 1, o: 1, c: 1 }) === 'ok', 'Max antwortet ohne Zeitdruck');
+  await sleep(100);
+  ok(seenAt(b, `guesses/${a.uid}`).every(v => v === true) && seenAt(h, `guesses/${a.uid}`).some(v => v?.o === 2), 'Antwort sieht vorher nur der Host');
+  ok(await rev(1, 'SEN') === 'ok', 'Flaggen-Frage aufgelöst'); await sleep(100);
+  ok(seenAt(b, 'guesses').some(v => v?.[a.uid]?.o === 2), 'nach der Auflösung sehen alle die Antworten');
+  ok(await ask(2, S) === 'ok', 'Größen-Frage gestellt');
+  ok(await a.send('set', `guesses/${a.uid}`, { n: 2, o: 3 }) === 'invalid', 'drittes Land gibt es nicht');
+  ok(await a.send('set', `guesses/${a.uid}`, { n: 2, o: 1 }) === 'ok', 'Lisa wählt das größere Land');
+  await rev(2, 'DZA');
+  ok(await ask(3, { ...S, m: 'stretch' }) === 'ok', 'Aufziehen gestellt');
+  for (const f of [0, -1, 1001, 'x', null]) ok(await a.send('set', `guesses/${a.uid}`, { n: 3, f }) === 'invalid', 'Größe abgelehnt: ' + f);
+  ok(await a.send('set', `guesses/${a.uid}`, { n: 3, o: 1 }) === 'invalid', 'Auswahl bei Aufziehen abgelehnt');
+  ok(await a.send('set', `guesses/${a.uid}`, { n: 3, f: 1.24, at: { '.sv': 'timestamp' } }) === 'ok', 'Lisa zieht auf');
+  await rev(3, 'DZA');
+  ok(await h.send('upd', '', { phase: 'q', n: 4, q: { k: 'pin', t: 'Wien' }, ans: null, guesses: null, res: null }) === 'ok', 'danach wieder eine normale Frage');
+  ok(await a.send('set', `guesses/${a.uid}`, { n: 4, lon: 16, lat: 48, f: 1 }) === 'invalid', 'Größe an einer normalen Frage abgelehnt');
+  ok(await a.send('set', `guesses/${a.uid}`, { n: 4, lon: 16, lat: 48 }) === 'ok', 'normaler Tipp geht wie bisher');
+  await h.send('set', '', null); for (const c of [h, a, b]) c.close();
+}
+
 const spam = client(code, key()); await spam.opened;
 for (let i = 0; i < 60; i++) spam.ws.send(JSON.stringify({ t: 'set', p: 'phase', v: 'q', id: 10_000 + i }));
 await sleep(400);
